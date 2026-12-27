@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,7 +11,8 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { useApp } from "./model";
-import { day, date, kilos, number } from "./data";
+import { daily, compareLabs, weekStart } from "./history";
+import { demo, day, date, kilos, number } from "./data";
 import { Chart, Glyph, Tabs, Row, Empty, Add } from "./ui";
 import type { BloodPressure } from "../db/models";
 const arm = (r: BloodPressure) => (r.arm === "left" ? "اليسرى" : "اليمنى");
@@ -369,51 +370,108 @@ export function Extra({ kind }: { kind: string }) {
   const rows = data.extra.filter((x) => x.kind === kind);
   const [period, set] = useState("الكل");
   const lab = kind === "التحاليل";
+  const injection = kind === "حقنة";
   const list = rows.filter(
     (x) =>
-      period === "الكل" || Date.now() - Date.parse(x.time) <= 30 * 86400000,
+      period === "الكل" ||
+      Date.parse(day()) - Date.parse(day(x.time)) < 30 * 86400000,
   );
+  const results = list.flatMap((x) =>
+    x.entry?.kind === "التحاليل" ? [x.entry.row] : [],
+  );
+  const comparisons = compareLabs(results);
+  const totals = daily(data.extra);
+  const summary: Record<string, string> = {
+    الماء: totals.water + " مل",
+    وجبة: String(totals.meals),
+    النوم: totals.sleepSeconds ? totals.sleep : "—",
+    النشاط: totals.minutes + " دقيقة",
+  };
   return (
     <>
       <Add
-        title={kind === "حقنة" ? "تسجيل حقنة تيرزيباتيد" : "تسجيل " + kind}
+        title={injection ? "تسجيل حقنة تيرزيباتيد" : "تسجيل " + kind}
         go={() => edit(kind)}
       />
       <section>
         <h3>
           {lab
             ? "التحاليل الطبية"
-            : kind === "حقنة"
+            : injection
               ? "سجل الحقن الأسبوعية"
               : "السجل"}
         </h3>
         {lab && (
           <Tabs items={["الكل", "آخر 30 يومًا"]} set={set} value={period} />
         )}
+        {summary[kind] && (
+          <Row title="إجمالي اليوم" end={<bdi>{summary[kind]}</bdi>} />
+        )}
         {!list.length && <Empty>لم تُسجّل أي بيانات لهذه الفترة</Empty>}
         {list.map((x, i) => (
+          <Fragment key={x.entry?.row.id ?? i}>
+            {injection &&
+              (!list[i - 1] ||
+                weekStart(list[i - 1]!.time) !== weekStart(x.time)) && (
+                <small>
+                  أسبوع <bdi>{weekStart(x.time)}</bdi>
+                </small>
+              )}
+            <Row
+              icon={lab ? FlaskConical : undefined}
+              title={x.title}
+              info={
+                <>
+                  {x.entry?.kind === "التحاليل" ? (
+                    <bdi>{x.entry.row.testDate}</bdi>
+                  ) : (
+                    stamp(x.time)
+                  )}
+                  {x.detail && (
+                    <>
+                      <br />
+                      {x.detail}
+                    </>
+                  )}
+                </>
+              }
+              end={
+                <bdi className={lab || kind === "النوم" ? "" : "localized"}>
+                  {x.value}
+                </bdi>
+              }
+              action={
+                x.entry ? () => edit(kind, { entry: x.entry }) : undefined
+              }
+            />
+          </Fragment>
+        ))}
+        {comparisons.map(({ recent, previous }) => (
           <Row
-            key={i}
-            icon={lab ? FlaskConical : undefined}
-            title={x.title}
+            key={recent.id}
+            title={"مقارنة · " + recent.test}
             info={
               <>
-                {stamp(x.time)}
+                <bdi>{previous.testDate}</bdi> ·{" "}
+                <bdi>
+                  {previous.result} {previous.unit}
+                </bdi>
                 <br />
-                {x.detail}
+                <bdi>{recent.testDate}</bdi> ·{" "}
+                <bdi>
+                  {recent.result} {recent.unit}
+                </bdi>
               </>
             }
-            end={<bdi>{x.value}</bdi>}
           />
         ))}
-        {lab && rows[0] && rows[1] && (
+        {lab && demo && list[0] && list[1] && (
           <Row
             title="مقارنة بالنتيجة السابقة"
-            info={date(rows[1].time) + " ← " + date(rows[0].time)}
+            info={date(list[1].time) + " ← " + date(list[0].time)}
             end={
               <bdi>
-                {number(parseFloat(rows[0].value) - parseFloat(rows[1].value))}{" "}
-                g/dL
+                {list[1].value} → {list[0].value}
               </bdi>
             }
           />

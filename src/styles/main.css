@@ -832,3 +832,15 @@ dialog {
   min-width: 0;
   max-width: 100%;
 }
+.sheet summary {
+  color: var(--accent);
+  font-weight: 600;
+  padding-block: 11px;
+  cursor: pointer;
+}
+.sheet details .pair {
+  margin-block: 8px;
+}
+.row bdi.localized {
+  direction: rtl;
+}

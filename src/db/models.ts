@@ -30,7 +30,71 @@ const prescription = z.strictObject({
   ]),
 });
 export type Prescription = z.infer<typeof prescription>;
+export const mealTypes = ["فطور", "غداء", "عشاء", "وجبة خفيفة"] as const;
+export const labCategories = [
+  "الدهون",
+  "الجلوكوز",
+  "HbA1c",
+  "صورة الدم",
+  "الكلى",
+  "الكبد",
+  "الغدة الدرقية",
+  "أخرى",
+] as const;
+export const injectionSites = ["البطن", "الفخذ", "الذراع", "أخرى"] as const;
+const recorded = utc.refine((value) => Date.parse(value) <= Date.now());
+const notes = text.optional();
+const nutrition = z.number().nonnegative().optional();
+const injection = {
+  injectedAt: recorded,
+  prescribedMg: positive,
+  site: z.enum(injectionSites),
+  notes,
+};
+
 export const fields = {
+  meal_logs: z.strictObject({
+    name: text,
+    contents: text,
+    type: z.enum(mealTypes),
+    eatenAt: recorded,
+    notes,
+    calories: nutrition,
+    proteinG: nutrition,
+    carbsG: nutrition,
+    fatG: nutrition,
+  }),
+  water_logs: z.strictObject({ ml: positive, drankAt: recorded }),
+  sleep_logs: z
+    .strictObject({ startAt: recorded, endAt: recorded, notes })
+    .refine((x) => x.endAt > x.startAt),
+  activity_logs: z.strictObject({
+    type: text,
+    minutes: positive,
+    steps: z.number().int().nonnegative().optional(),
+    distance: z
+      .strictObject({ value: positive, unit: z.enum(["km", "mi"]) })
+      .optional(),
+    recordedAt: recorded,
+    notes,
+  }),
+  lab_results: z.strictObject({
+    category: z.enum(labCategories),
+    test: text,
+    result: text,
+    unit: text,
+    range: text.optional(),
+    testDate: dateOnly.refine((d) => d <= riyadhDate(new Date().toISOString())),
+    notes,
+  }),
+  injection_logs: z.discriminatedUnion("confirmed", [
+    z.strictObject({
+      ...injection,
+      confirmed: z.literal(true),
+      actualMg: positive,
+    }),
+    z.strictObject({ ...injection, confirmed: z.literal(false) }),
+  ]),
   profile: z
     .strictObject({
       name: text,
@@ -136,7 +200,19 @@ export interface FastingSession
   activeKey?: "active";
 }
 export interface Settings extends Metadata, z.infer<typeof fields.settings> {}
+export type Meal = Metadata & z.infer<typeof fields.meal_logs>;
+export type Water = Metadata & z.infer<typeof fields.water_logs>;
+export type Sleep = Metadata & z.infer<typeof fields.sleep_logs>;
+export type ActivityLog = Metadata & z.infer<typeof fields.activity_logs>;
+export type Lab = Metadata & z.infer<typeof fields.lab_results>;
+export type Injection = Metadata & z.infer<typeof fields.injection_logs>;
 export interface RecordsByStore {
+  meal_logs: Meal;
+  water_logs: Water;
+  sleep_logs: Sleep;
+  activity_logs: ActivityLog;
+  lab_results: Lab;
+  injection_logs: Injection;
   profile: Profile;
   blood_pressure_records: BloodPressure;
   weight_records: Weight;

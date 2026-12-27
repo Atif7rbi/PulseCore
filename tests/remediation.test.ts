@@ -2,13 +2,13 @@ import "fake-indexeddb/auto";
 import { fields } from "../src/db/models";
 import Dexie from "dexie";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { LocalRecords, schemaV1 } from "../src/db/database";
+import { LocalRecords, schemaV2 } from "../src/db/database";
 
 let db: LocalRecords, other: LocalRecords, legacy: Dexie;
 beforeEach(async () => {
   const name = "test-" + crypto.randomUUID();
   legacy = new Dexie(name);
-  legacy.version(1).stores(schemaV1);
+  legacy.version(2).stores(schemaV2);
   await legacy.open();
   db = new LocalRecords(name);
   other = new LocalRecords(name);

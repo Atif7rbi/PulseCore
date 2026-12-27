@@ -93,6 +93,80 @@ export async function save(
         if (current) await db.patchProfile(current.id, profile, clear);
         else await db.create("profile", profile);
       });
+    } else if (info.kind === "وجبة") {
+      const old = info.entry?.kind === "وجبة" ? info.entry.row : undefined;
+      const record = fields.meal_logs.parse({
+        name: text("اسم الوجبة"),
+        type: text("الوجبة"),
+        contents: text("الأطعمة"),
+        eatenAt: instant("التسجيل", old?.eatenAt),
+        notes: text("ملاحظات") || undefined,
+        calories: num("السعرات"),
+        proteinG: num("البروتين"),
+        carbsG: num("الكربوهيدرات"),
+        fatG: num("الدهون"),
+      });
+      if (old) await db.update("meal_logs", old.id, record);
+      else await db.create("meal_logs", record);
+    } else if (info.kind === "الماء") {
+      const old = info.entry?.kind === "الماء" ? info.entry.row : undefined;
+      const record = fields.water_logs.parse({
+        ml: num("الكمية"),
+        drankAt: instant("التسجيل", old?.drankAt),
+      });
+      if (old) await db.update("water_logs", old.id, record);
+      else await db.create("water_logs", record);
+    } else if (info.kind === "النوم") {
+      const old = info.entry?.kind === "النوم" ? info.entry.row : undefined;
+      const record = fields.sleep_logs.parse({
+        startAt: instant("النوم", old?.startAt),
+        endAt: instant("الاستيقاظ", old?.endAt),
+        notes: text("ملاحظات") || undefined,
+      });
+      if (old) await db.update("sleep_logs", old.id, record);
+      else await db.create("sleep_logs", record);
+    } else if (info.kind === "النشاط") {
+      const old = info.entry?.kind === "النشاط" ? info.entry.row : undefined;
+      const distance = num("المسافة");
+      const record = fields.activity_logs.parse({
+        type: text("نوع النشاط"),
+        minutes: num("المدة"),
+        steps: num("الخطوات"),
+        distance:
+          distance === undefined
+            ? undefined
+            : { value: distance, unit: text("وحدة المسافة") },
+        recordedAt: instant("التسجيل", old?.recordedAt),
+        notes: text("ملاحظات") || undefined,
+      });
+      if (old) await db.update("activity_logs", old.id, record);
+      else await db.create("activity_logs", record);
+    } else if (info.kind === "التحاليل") {
+      const old = info.entry?.kind === "التحاليل" ? info.entry.row : undefined;
+      const record = fields.lab_results.parse({
+        category: text("الفئة"),
+        test: text("اسم التحليل"),
+        result: text("النتيجة"),
+        unit: text("الوحدة الأصلية"),
+        range: text("النطاق المرجعي") || undefined,
+        testDate: text("تاريخ التحليل"),
+        notes: text("ملاحظات") || undefined,
+      });
+      if (old) await db.update("lab_results", old.id, record);
+      else await db.create("lab_results", record);
+    } else if (info.kind === "حقنة") {
+      const old = info.entry?.kind === "حقنة" ? info.entry.row : undefined;
+      const record = fields.injection_logs.parse({
+        injectedAt: instant("التسجيل", old?.injectedAt),
+        prescribedMg: num("الجرعة الموصوفة"),
+        site: text("موضع الحقن"),
+        notes: text("ملاحظات") || undefined,
+        ...(fd.has("غير مؤكدة")
+          ? { confirmed: false }
+          : { confirmed: true, actualMg: num("الجرعة الفعلية المؤكدة") }),
+      });
+      if (old) await db.update("injection_logs", old.id, record);
+      else await db.create("injection_logs", record);
     } else if (info.kind === "الضغط") {
       const record = fields.blood_pressure_records.parse({
         systolic: num("الانقباضي"),
@@ -184,7 +258,17 @@ export async function remove(info: FormInfo, profileId?: string) {
   const db = new LocalRecords();
   await db.open();
   try {
-    if (info.record)
+    if (info.entry) {
+      const stores = {
+        وجبة: "meal_logs",
+        الماء: "water_logs",
+        النوم: "sleep_logs",
+        النشاط: "activity_logs",
+        التحاليل: "lab_results",
+        حقنة: "injection_logs",
+      } as const;
+      await db.remove(stores[info.entry.kind], info.entry.row.id);
+    } else if (info.record)
       await db.remove(
         "weight" in info.record ? "weight_records" : "blood_pressure_records",
         info.record.id,

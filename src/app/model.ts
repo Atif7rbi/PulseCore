@@ -67,6 +67,7 @@ export const defaults = [
   "شرب الماء",
   "السجل الصحي",
   "التذكيرات",
+  "ملخص نمط الحياة",
 ];
 const initial = {
   theme: "تلقائي",
@@ -130,10 +131,19 @@ async function writeSettings(p: typeof initial) {
 }
 function read() {
   try {
-    return {
+    const prefs = {
       ...initial,
       ...JSON.parse(localStorage.getItem(key) ?? "{}"),
     } as typeof initial;
+    return {
+      ...prefs,
+      order: [
+        ...new Set([
+          ...prefs.order.filter((key) => defaults.includes(key)),
+          ...defaults,
+        ]),
+      ],
+    };
   } catch {
     return initial;
   }
@@ -185,7 +195,7 @@ export function useModel() {
         ? "تعديل الملف الشخصي"
         : kind === "تناول"
           ? "تسجيل الجرعة"
-          : (other?.record ? "تعديل " : "تسجيل ") + kind,
+          : (other?.record || other?.entry ? "تعديل " : "تسجيل ") + kind,
     );
   }
   useEffect(() => {

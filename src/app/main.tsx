@@ -19,7 +19,8 @@ import {
   signs,
   tones,
 } from "./model";
-import { day, demo, zone } from "./data";
+import { daily } from "./history";
+import { demo, zone } from "./data";
 import { Health, Pressure, Pair, Goals } from "./health";
 import { TimerCard, Lifestyle, Medications, Today, Timeline } from "./life";
 import {
@@ -36,9 +37,7 @@ import { Sheet, Glyph, Row, Empty } from "./ui";
 import "../styles/main.css";
 function Dashboard() {
   const { prefs, update, go, edit, data, open } = useApp();
-  const water = data.extra.filter(
-    (x) => x.kind === "الماء" && day(x.time) === day(),
-  );
+  const totals = daily(data.extra);
   const reminders = data.extra.filter((x) => x.kind === "تذكير");
   const cards = [
     <Pressure />,
@@ -81,8 +80,8 @@ function Dashboard() {
         tone="cyan"
         title="شرب الماء"
         info={
-          water.length
-            ? water.reduce((n, x) => n + parseFloat(x.value), 0) + " مل اليوم"
+          totals.water
+            ? totals.water + " مل اليوم"
             : "لا توجد كميات مسجلة اليوم"
         }
         end={
@@ -95,6 +94,9 @@ function Dashboard() {
           </button>
         }
       />
+      <button className="link" onClick={() => go("نمط الحياة", "شرب الماء")}>
+        سجل الماء
+      </button>
     </section>,
     <Timeline />,
     prefs.remind && (
@@ -109,6 +111,38 @@ function Dashboard() {
         ))}
       </section>
     ),
+    <section>
+      <h3>ملخص نمط الحياة</h3>
+      <Row
+        title="الوجبات"
+        icon={signs.وجبة}
+        tone="orange"
+        end={totals.meals}
+        action={() => go("نمط الحياة", "الوجبات")}
+      />
+      <Row
+        title="النشاط والمشي"
+        icon={signs.النشاط}
+        end={
+          <bdi className="localized">
+            {totals.minutes} دقيقة
+            {totals.steps ? " · " + totals.steps + " خطوة" : ""}
+          </bdi>
+        }
+        action={() => go("نمط الحياة", "النشاط والمشي")}
+      />
+      <Row
+        title="النوم"
+        icon={signs.النوم}
+        end={<bdi>{totals.sleepSeconds ? totals.sleep : "—"}</bdi>}
+        action={() => go("نمط الحياة", "النوم")}
+      />
+      <Row
+        title="الحقن"
+        icon={signs.حقنة}
+        action={() => go("الأدوية", "الحقن")}
+      />
+    </section>,
   ];
   return (
     <>

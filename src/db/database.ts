@@ -21,6 +21,15 @@ export const schemaV1 = {
   medication_changes: "id,medicationId,effectiveAt",
   fasting_sessions: "id,startAt,&activeKey",
   settings: "id,updatedAt",
+} as const;
+export const schemaV2 = {
+  ...schemaV1,
+  meal_logs: "id,eatenAt",
+  water_logs: "id,drankAt",
+  sleep_logs: "id,endAt",
+  activity_logs: "id,recordedAt",
+  lab_results: "id,testDate,[category+test+unit]",
+  injection_logs: "id,injectedAt",
 } satisfies Record<Store, string>;
 const now = () => new Date().toISOString();
 export class StorageError extends Error {}
@@ -37,6 +46,7 @@ export class LocalRecords {
   constructor(name = "PulseCoreDB") {
     this.db = new Dexie(name);
     this.db.version(1).stores(schemaV1);
+    this.db.version(2).stores(schemaV2);
     this.db.on("blocked", () =>
       console.warn("Close other PulseCore tabs to finish the upgrade."),
     );

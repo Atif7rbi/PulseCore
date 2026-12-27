@@ -18,7 +18,7 @@ const open = async (p: Page) => {
 const shot = async (p: Page, name: string) => {
   if (process.env.PC_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready.then(() => true));
-    await p.screenshot({ path: "review/PC-01C/screenshots/" + name + ".png" });
+    await p.screenshot({ path: "review/PC-02A/screenshots/" + name + ".png" });
   }
 };
 const today = () =>
@@ -104,7 +104,7 @@ test("onboarding, photo, goals, settings, backup and offline reopening", async (
   await click(p, "تنزيل الملف");
   const file = await download;
   const json = JSON.parse(await readFile(await file.path(), "utf8"));
-  expect(Object.keys(json.stores)).toHaveLength(8);
+  expect(Object.keys(json.stores)).toHaveLength(14);
   expect(json.stores.profile[0].photo.base64).toMatch(/^iVBOR/);
   expect(json.stores.settings[0].cards[0].key).toBe("النبض والوزن");
   expect(json.stores.weight_records).toHaveLength(2);

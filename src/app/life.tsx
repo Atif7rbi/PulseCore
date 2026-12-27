@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { BookOpen, Timer, Pill, Clock3, CheckCircle2 } from "lucide-react";
 import { useApp, signs, tones } from "./model";
 import { occurrencesOn, canMarkMissed } from "../db/occurrences";
-import { day, elapsed } from "./data";
+import { day, elapsed, type Extra as EventRow } from "./data";
 import { Row, Add, Empty, Tabs, Glyph } from "./ui";
 import { Extra } from "./health";
 import type { Medication, Prescription } from "../db/models";
@@ -430,8 +430,8 @@ export function Medications() {
   );
 }
 export function Timeline({ full = false }: { full?: boolean }) {
-  const { data, stamp, go } = useApp();
-  const events = [
+  const { data, stamp, go, edit } = useApp();
+  const events: EventRow[] = [
     ...data.extra.filter((x) => x.kind !== "تذكير"),
     ...data.bp.map((x) => ({
       time: x.measuredAt,
@@ -475,8 +475,19 @@ export function Timeline({ full = false }: { full?: boolean }) {
           tone={tones[e.kind]}
           key={i}
           title={e.title}
-          info={stamp(e.time)}
-          end={<bdi>{e.value}</bdi>}
+          info={e.time.length === 10 ? <bdi>{e.time}</bdi> : stamp(e.time)}
+          action={e.entry ? () => edit(e.kind, { entry: e.entry }) : undefined}
+          end={
+            <bdi
+              className={
+                e.entry && e.kind !== "التحاليل" && e.kind !== "النوم"
+                  ? "localized"
+                  : ""
+              }
+            >
+              {e.value}
+            </bdi>
+          }
         />
       ))}
     </section>

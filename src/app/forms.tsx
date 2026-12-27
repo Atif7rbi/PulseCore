@@ -1,3 +1,5 @@
+import { type Entry } from "./history";
+import { mealTypes, labCategories, injectionSites } from "../db/models";
 import { useState, useEffect, type ReactNode } from "react";
 import { day, wall, elapsed, type Data } from "./data";
 import { Tabs, Toggle } from "./ui";
@@ -23,6 +25,7 @@ export const actions = [
 ];
 export type FormInfo = {
   kind: string;
+  entry?: Entry;
   session?: FastingSession;
   med?: Medication;
   slot?: { medicationId: string; scheduledAt: string };
@@ -45,13 +48,24 @@ export function Form({
   const { refresh, prefs, update, go } = useApp();
   const [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(false);
-  const preview =
-    demo ||
-    !["الضغط", "الوزن", "الملف", "الدواء", "تناول", "الصيام"].includes(k);
+  const preview = demo;
+  const entry = info.entry;
+  const meal = entry?.kind === "وجبة" ? entry.row : undefined;
+  const water = entry?.kind === "الماء" ? entry.row : undefined;
+  const sleep = entry?.kind === "النوم" ? entry.row : undefined;
+  const activity = entry?.kind === "النشاط" ? entry.row : undefined;
+  const lab = entry?.kind === "التحاليل" ? entry.row : undefined;
+  const injection = entry?.kind === "حقنة" ? entry.row : undefined;
+  const recordedAt =
+    meal?.eatenAt ??
+    water?.drankAt ??
+    activity?.recordedAt ??
+    injection?.injectedAt;
   const schedule = info.med?.prescription.schedule;
   const deleting = info.med ? "أرشفة الدواء" : "حذف السجل";
   const canRemove = !!(
     r ||
+    entry ||
     info.log ||
     info.session ||
     info.med ||
@@ -99,7 +113,7 @@ export function Form({
       schedule?.frequency === "weekly" ? "أسبوعي" : "يومي",
     ),
     [times, setTimes] = useState(schedule?.times.length ?? 1),
-    [unknown, setUnknown] = useState(false),
+    [unknown, setUnknown] = useState(injection?.confirmed === false),
     [err, error] = useState(""),
     [review, show] = useState<[string, string][]>(),
     [birth, setBirth] = useState(p?.birthDate ?? "");
@@ -119,6 +133,7 @@ export function Form({
       {optional ? " (اختياري)" : ""}
       <input
         name={label}
+        list={label === "اسم التحليل" ? "lab-options" : undefined}
         readOnly={label === "اسم الدواء" && !!info.med}
         type={type}
         dir={type === "text" ? "auto" : "ltr"}
@@ -133,8 +148,20 @@ export function Form({
               : "decimal"
             : undefined
         }
-        min={type === "number" ? 0.01 : undefined}
-        step={type === "number" ? "any" : undefined}
+        min={
+          type === "number"
+            ? [
+                "السعرات",
+                "البروتين",
+                "الكربوهيدرات",
+                "الدهون",
+                "الخطوات",
+              ].includes(label)
+              ? 0
+              : 0.01
+            : undefined
+        }
+        step={type === "number" ? (label === "الخطوات" ? 1 : "any") : undefined}
         max={max}
       />
     </label>
@@ -148,7 +175,7 @@ export function Form({
   ) => field(label, "number", value, opt, unit, max);
   const select = (
     label: string,
-    options: string[],
+    options: readonly string[],
     value?: string,
     optional = false,
   ) => (
@@ -159,10 +186,14 @@ export function Form({
         {options.map((x) => (
           <option key={x} value={x}>
             {(
-              { kg: "كيلوغرام", lb: "رطل", cm: "سم", in: "بوصة" } as Record<
-                string,
-                string
-              >
+              {
+                kg: "كيلوغرام",
+                lb: "رطل",
+                cm: "سم",
+                in: "بوصة",
+                km: "كيلومتر",
+                mi: "ميل",
+              } as Record<string, string>
             )[x] ?? x}
           </option>
         ))}
@@ -178,7 +209,17 @@ export function Form({
   const notes = (
     <label>
       ملاحظات (اختياري)
-      <textarea name="ملاحظات" defaultValue={bp?.notes} />
+      <textarea
+        name="ملاحظات"
+        defaultValue={
+          bp?.notes ??
+          meal?.notes ??
+          sleep?.notes ??
+          activity?.notes ??
+          lab?.notes ??
+          injection?.notes
+        }
+      />
     </label>
   );
   const age = birth
@@ -219,41 +260,106 @@ export function Form({
     ),
     وجبة: (
       <>
-        {select("الوجبة", ["فطور", "غداء", "عشاء", "وجبة خفيفة"])}
-        {field("الأطعمة")}
-        {num("السعرات", undefined, "kcal", true)}
+        {field("اسم الوجبة", "text", meal?.name)}
+        {select("الوجبة", mealTypes, meal?.type)}
+        {field("الأطعمة", "text", meal?.contents)}
+        <details
+          open={
+            !!meal &&
+            [meal.calories, meal.proteinG, meal.carbsG, meal.fatG].some(
+              (v) => v !== undefined,
+            )
+          }
+        >
+          <summary>القيم الغذائية (اختياري)</summary>
+          <div className="pair">
+            {num("السعرات", meal?.calories, "kcal", true)}
+            {num("البروتين", meal?.proteinG, "غ", true)}
+            {num("الكربوهيدرات", meal?.carbsG, "غ", true)}
+            {num("الدهون", meal?.fatG, "غ", true)}
+          </div>
+        </details>
       </>
     ),
-    الماء: num("الكمية", undefined, "مل"),
+    الماء: (
+      <>
+        {num("الكمية", water?.ml, "مل")}
+        <div className="choices">
+          {[150, 250, 500].map((ml) => (
+            <button
+              key={ml}
+              type="button"
+              onClick={(e) => {
+                const input =
+                  e.currentTarget.form?.elements.namedItem("الكمية");
+                if (input instanceof HTMLInputElement) {
+                  input.value = String(ml);
+                  input.setCustomValidity("");
+                }
+              }}
+            >
+              {ml} مل
+            </button>
+          ))}
+        </div>
+      </>
+    ),
     التحاليل: (
       <>
-        {select("الفئة", [
-          "صورة الدم",
-          "السكر",
-          "الدهون",
-          "الكبد",
-          "الكلى",
-          "أخرى",
-        ])}
-        {field("اسم التحليل")}
+        {select("الفئة", labCategories, lab?.category)}
+        {field("اسم التحليل", "text", lab?.test)}
+        <datalist id="lab-options">
+          {[
+            "الكوليسترول الكلي",
+            "LDL",
+            "HDL",
+            "الدهون الثلاثية",
+            "الجلوكوز",
+            "HbA1c",
+            "الهيموغلوبين",
+            "كريات الدم البيضاء",
+            "كريات الدم الحمراء",
+            "الصفائح",
+            "الكرياتينين",
+            "اليوريا",
+            "eGFR",
+            "ALT",
+            "AST",
+            "البيليروبين",
+            "TSH",
+            "FT4",
+            "FT3",
+          ].map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <div className="pair">
-          {field("النتيجة")}
-          {field("الوحدة الأصلية")}
+          {field("النتيجة", "text", lab?.result)}
+          {field("الوحدة الأصلية", "text", lab?.unit)}
         </div>
-        {field("النطاق المرجعي", "text", undefined, true)}
+        {field("النطاق المرجعي", "text", lab?.range, true)}
+        {field("تاريخ التحليل", "date", lab?.testDate ?? day())}
       </>
     ),
     النشاط: (
       <>
-        {field("نوع النشاط")}
-        {num("المدة", undefined, "دقيقة")}
-        {num("الخطوات", undefined, "", true)}
+        {field("نوع النشاط", "text", activity?.type)}
+        {num("المدة", activity?.minutes, "دقيقة")}
+        {num("الخطوات", activity?.steps, "", true)}
+        <div className="pair">
+          {num("المسافة", activity?.distance?.value, "", true)}
+          {select(
+            "وحدة المسافة",
+            ["km", "mi"],
+            activity?.distance?.unit ?? "km",
+          )}
+        </div>
       </>
     ),
     النوم: (
       <>
-        {when("النوم", k === "النوم" ? info.initial : undefined)}
-        {when("الاستيقاظ")}
+        {when("النوم", sleep?.startAt)}
+        {when("الاستيقاظ", sleep?.endAt)}
       </>
     ),
     الصيام: (
@@ -266,15 +372,21 @@ export function Form({
     ),
     حقنة: (
       <>
-        <h3>تيرزيباتيد</h3>
-        {num("الجرعة الموصوفة", undefined, "mg")}
+        <h3>تيرزيباتيد · مونجارو</h3>
+        {num("الجرعة الموصوفة", injection?.prescribedMg, "mg")}
         <Toggle
           label="الجرعة الفعلية غير مؤكدة"
           on={unknown}
           set={setUnknown}
         />
-        {!unknown && num("الجرعة الفعلية المؤكدة", undefined, "mg")}
-        {select("موضع الحقن", ["البطن", "الفخذ", "الذراع", "أخرى"])}
+        {unknown && <input type="hidden" name="غير مؤكدة" value="1" />}
+        {!unknown &&
+          num(
+            "الجرعة الفعلية المؤكدة",
+            injection?.confirmed ? injection.actualMg : undefined,
+            "mg",
+          )}
+        {select("موضع الحقن", injectionSites, injection?.site)}
       </>
     ),
     الدواء: (
@@ -460,7 +572,7 @@ export function Form({
           const diff =
             ms(k === "الصيام" ? "النهاية" : "الاستيقاظ") -
             ms(k === "الصيام" ? "البداية" : "النوم");
-          if (diff <= 0 && (preview || diff < 0))
+          if (diff <= 0 && (k === "النوم" || preview || diff < 0))
             return error("يجب أن تكون النهاية بعد البداية");
           entries.push(["المدة", elapsed(diff / 1000)]);
         }
@@ -473,6 +585,27 @@ export function Form({
           return error("لم يحن موعد الجرعة بعد");
         if (unknown) entries.push(["الجرعة الفعلية", "غير مؤكدة"]);
         error("");
+        if (
+          !preview &&
+          k === "التحاليل" &&
+          String(fd.get("تاريخ التحليل")) > day()
+        )
+          return error("اختر تاريخًا حتى اليوم");
+        if (
+          !preview &&
+          ["وجبة", "الماء", "النشاط", "حقنة", "النوم"].includes(k)
+        ) {
+          const label = k === "النوم" ? "الاستيقاظ" : "التسجيل";
+          if (
+            Date.parse(
+              fd.get("تاريخ " + label) +
+                "T" +
+                fd.get("وقت " + label) +
+                "+03:00",
+            ) > Date.now()
+          )
+            return error("اختر وقتًا حتى اللحظة الحالية");
+        }
         if (!preview) {
           void commit(fd);
           return;
@@ -493,8 +626,11 @@ export function Form({
       <div hidden={!!review || confirm}>
         <div className="stack">
           {sections[k]}
-          {!["الملف", "الصيام", "النوم", "تناول"].includes(k) &&
-            when(k === "الدواء" ? "بدء الوصفة" : "التسجيل", r?.measuredAt)}
+          {!["الملف", "الصيام", "النوم", "تناول", "التحاليل"].includes(k) &&
+            when(
+              k === "الدواء" ? "بدء الوصفة" : "التسجيل",
+              r?.measuredAt ?? recordedAt,
+            )}
           {["الضغط", "وجبة", "التحاليل", "حقنة", "النشاط", "النوم"].includes(
             k,
           ) && notes}

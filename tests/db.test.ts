@@ -18,17 +18,23 @@ const prescription = {
 };
 const med = () =>
   db.create("medications", { name: "Test", state: "active", prescription });
-test("version and eight stores", async () => {
+test("version and fourteen stores", async () => {
   const info = await db.open();
-  expect(info.version).toBe(1);
+  expect(info.version).toBe(2);
   expect(info.stores.sort()).toEqual([
+    "activity_logs",
     "blood_pressure_records",
     "fasting_sessions",
+    "injection_logs",
+    "lab_results",
+    "meal_logs",
     "medication_changes",
     "medication_logs",
     "medications",
     "profile",
     "settings",
+    "sleep_logs",
+    "water_logs",
     "weight_records",
   ]);
 });
@@ -171,7 +177,7 @@ test("backup includes all stores, archived prescriptions, deleted records and ph
   await db.archive(m.id);
   await db.remove("profile", p.id);
   const snapshot = await db.snapshot();
-  expect(Object.keys(snapshot.stores)).toHaveLength(8);
+  expect(Object.keys(snapshot.stores)).toHaveLength(14);
   expect(snapshot.stores.medications?.[0]).toMatchObject({ state: "archived" });
   const row = snapshot.stores.profile?.[0];
   expect(row?.deletedAt).toBeTruthy();

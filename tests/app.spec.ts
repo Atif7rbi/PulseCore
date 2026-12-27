@@ -33,7 +33,7 @@ test("Arabic RTL, local assets and empty native database", async ({
       ),
     );
   });
-  expect(counts).toEqual(Array(8).fill(0));
+  expect(counts).toEqual(Array(14).fill(0));
   expect(external).toEqual([]);
 });
 test("standalone manifest and offline reload", async ({ page, context }) => {

@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig({
+  build: {
+    rollupOptions: { output: { manualChunks: { validation: ["zod"] } } },
+  },
   test: { include: ["tests/**/*.test.ts"] },
   plugins: [
     react(),
