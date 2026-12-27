@@ -1,48 +1,263 @@
 import { createRoot } from "react-dom/client";
-import { useState, useEffect } from "react";
-import { LocalRecords } from "../db/database";
-import { version } from "../../package.json";
+import {
+  Settings2,
+  Settings as Cog,
+  ArrowRight,
+  GlassWater,
+  Bell,
+  SlidersHorizontal,
+  Plus,
+} from "lucide-react";
+import { Fragment } from "react";
+import {
+  useApp,
+  useModel,
+  Context,
+  defaults,
+  icons,
+  nav,
+  signs,
+  tones,
+} from "./model";
+import { day, demo, zone } from "./data";
+import { Health, Pressure, Pair, Goals } from "./health";
+import { TimerCard, Lifestyle, Medications, Today, Timeline } from "./life";
+import {
+  Theme,
+  Avatar,
+  Profile,
+  Settings,
+  Customize,
+  Welcome,
+  Reports,
+} from "./preferences";
+import { Form, actions } from "./forms";
+import { Sheet, Glyph, Row, Empty } from "./ui";
 import "../styles/main.css";
-const storage = new LocalRecords();
-function App() {
-  const [message, setMessage] = useState("جارٍ فتح التخزين المحلي…");
-  useEffect(() => {
-    storage
-      .open()
-      .then(() => setMessage("التخزين المحلي جاهز"))
-      .catch(() =>
-        setMessage(
-          "تعذّر فتح التخزين المحلي. تحقق من إعدادات المتصفح والمساحة المتاحة.",
-        ),
-      );
-  }, []);
+function Dashboard() {
+  const { prefs, update, go, edit, data, open } = useApp();
+  const water = data.extra.filter(
+    (x) => x.kind === "الماء" && day(x.time) === day(),
+  );
+  const reminders = data.extra.filter((x) => x.kind === "تذكير");
+  const cards = [
+    <Pressure />,
+    <Pair />,
+    <div className="quick">
+      <div className="between">
+        <h3>تسجيل سريع</h3>
+        <button
+          className="round"
+          aria-label="تخصيص البطاقات"
+          onClick={() => go("تخصيص البطاقات")}
+        >
+          <SlidersHorizontal size={19} />
+        </button>
+      </div>
+      <div className="actions">
+        {actions.map((k) => (
+          <button key={k} onClick={() => edit(k)}>
+            <Glyph icon={signs[k]!} tone={tones[k]} />
+            تسجيل {k}
+          </button>
+        ))}
+      </div>
+    </div>,
+    <Today />,
+    <TimerCard />,
+    <Goals />,
+    <section>
+      <Row
+        icon={GlassWater}
+        tone="cyan"
+        title="شرب الماء"
+        info={
+          water.length
+            ? water.reduce((n, x) => n + parseFloat(x.value), 0) + " مل اليوم"
+            : "لا توجد كميات مسجلة اليوم"
+        }
+        end={
+          <button
+            aria-label="إضافة ماء"
+            className="round"
+            onClick={() => edit("الماء")}
+          >
+            <Plus />
+          </button>
+        }
+      />
+    </section>,
+    <Timeline />,
+    prefs.remind && (
+      <section>
+        <h3>
+          <Glyph icon={Bell} tone="orange" />
+          التذكيرات
+        </h3>
+        {!reminders.length && <Empty>لا توجد تذكيرات مستحقة</Empty>}
+        {reminders.map((x) => (
+          <Row title={x.title} end={x.value} key={x.title} />
+        ))}
+      </section>
+    ),
+  ];
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6">
-      <header className="flex items-center gap-3">
-        <img src="/icons/pulse-192.png" width="52" height="52" alt="" />
-        <h1 className="text-3xl font-semibold" dir="ltr">
-          PulseCore
-        </h1>
-        <span className="ms-auto text-sm" dir="ltr">
-          v{version}
-        </span>
-      </header>
-      <section className="rounded-3xl bg-[#182C3D] p-6 leading-8">
-        <h2 className="mb-2 text-xl font-semibold text-[#36DFB1]">
-          بياناتك على جهازك
-        </h2>
-        <p>تُحفظ سجلاتك الصحية محليًا دون مزامنة سحابية.</p>
+    <>
+      {!prefs.started && !demo && (
+        <div className="intro">
+          <button onClick={() => open("مرحبًا بك")}>إعداد PulseCore</button>
+          <button onClick={() => update({ started: true })}>تخطي الآن</button>
+        </div>
+      )}
+      {prefs.hide ? (
+        <button className="soft" onClick={() => update({ hide: false })}>
+          إظهار القياسات
+        </button>
+      ) : (
+        <div className="dashboard">
+          {prefs.order
+            .filter((x) => !prefs.hidden.includes(x))
+            .map((x) => (
+              <Fragment key={x}>{cards[defaults.indexOf(x)]}</Fragment>
+            ))}
+        </div>
+      )}
+      <button className="link" onClick={() => go("تخصيص البطاقات")}>
+        <Settings2 />
+        تخصيص الصفحة الرئيسية
+      </button>
+    </>
+  );
+}
+function Shell() {
+  const { go, page, state, open, sheet, p, form, data, failed } = useApp();
+  const { saved } = useApp();
+  const home = page === nav[0];
+  const date = new Date().toLocaleDateString("ar-EG-u-nu-latn", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: zone,
+  });
+  const content: Record<string, React.ReactNode> = {
+    الرئيسية: <Dashboard />,
+    الصحة: <Health />,
+    "نمط الحياة": <Lifestyle />,
+    الأدوية: <Medications />,
+    التقارير: <Reports />,
+    الإعدادات: <Settings />,
+    "الملف الشخصي": <Profile />,
+    "تخصيص البطاقات": <Customize />,
+    "السجل الصحي": <Timeline full />,
+  };
+  return (
+    <>
+      <main>
+        <header className="top">
+          <h1 aria-label="PulseCore" dir="ltr">
+            <img src="/icons/mark.svg" width="34" alt="" />
+            Pulse<span>Core</span>
+          </h1>
+          <div className="tools">
+            <button
+              className="round"
+              aria-label="الإعدادات"
+              onClick={() => go("الإعدادات")}
+            >
+              <Cog />
+            </button>
+            <button
+              className="round"
+              aria-label="الملف الشخصي"
+              onClick={() => go("الملف الشخصي")}
+            >
+              <Avatar />
+            </button>
+          </div>
+        </header>
+        <div className="between pageTitle">
+          {home ? (
+            <div>
+              <h2>{p?.name ? "أهلًا، " + p.name : "ملخص اليوم"}</h2>
+              <small>{date}</small>
+            </div>
+          ) : (
+            <h2>
+              {!nav.includes(page) && (
+                <button
+                  className="round"
+                  aria-label="رجوع"
+                  onClick={() =>
+                    go(page === "تخصيص البطاقات" ? "الإعدادات" : "الرئيسية")
+                  }
+                >
+                  <ArrowRight />
+                </button>
+              )}
+              {page}
+            </h2>
+          )}
+          {demo && (
+            <button className="badge" onClick={() => open("المظهر")}>
+              بيانات تجريبية
+            </button>
+          )}
+        </div>
         <p
           role="status"
-          className="mt-5 border-t border-white/15 pt-4 text-sm"
           data-persistence-supported={
             typeof navigator.storage?.persist === "function"
           }
+          className={state.includes("جاهز") || demo ? "sr-only" : "notice"}
         >
-          {message}
+          {state}
         </p>
-      </section>
-    </main>
+        {saved > 0 && !failed && !sheet && (
+          <span aria-live="polite" className="sr-only">
+            تم حفظ التفضيلات على هذا الجهاز
+          </span>
+        )}
+        {failed && <p role="alert">تعذّر حفظ التفضيلات</p>}
+        {!state.startsWith("جار") && (
+          <div className={home ? "stack" : "stack narrow"} key={page}>
+            {content[page]}
+          </div>
+        )}
+      </main>
+      <nav aria-label="التنقل الرئيسي">
+        {nav.map((x, i) => {
+          const I = icons[i]!;
+          return (
+            <button
+              key={x}
+              aria-current={page === x ? "page" : undefined}
+              onClick={() => go(x)}
+            >
+              <I />
+              {x}
+            </button>
+          );
+        })}
+      </nav>
+      {sheet && (
+        <Sheet key={sheet} title={sheet} close={() => open("")}>
+          {sheet === "المظهر" ? (
+            <Theme />
+          ) : ["مرحبًا بك", "استعادة الترتيب"].includes(sheet) ? (
+            <Welcome />
+          ) : (
+            form && <Form info={form} data={data} finish={() => open("")} />
+          )}
+        </Sheet>
+      )}
+    </>
+  );
+}
+function App() {
+  return (
+    <Context.Provider value={useModel()}>
+      <Shell />
+    </Context.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

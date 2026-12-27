@@ -83,6 +83,11 @@ export class LocalRecords {
       throw cause;
     }
   }
+  async list<K extends Store>(key: K) {
+    return this.table(key)
+      .filter((row) => !row.deletedAt)
+      .toArray();
+  }
   async get<K extends Store>(key: K, id: string) {
     try {
       const row = await this.table(key).get(id);

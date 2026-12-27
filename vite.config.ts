@@ -20,15 +20,23 @@ export default defineConfig({
         display: "standalone",
         theme_color: "#0D1B2A",
         background_color: "#0D1B2A",
-        icons: [192, 512].map((n) => ({
-          src: "/icons/pulse-" + n + ".png",
-          sizes: n + "x" + n,
-          type: "image/png",
-        })),
+        icons: [
+          {
+            src: "/icons/pulse-mask.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+          ...[192, 512].map((n) => ({
+            src: "/icons/pulse-" + n + ".png",
+            sizes: n + "x" + n,
+            type: "image/png",
+          })),
+        ],
       },
       workbox: {
         cacheId: "pulsecore",
-        globPatterns: ["**/*.{js,css,html,png,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,png,svg,woff,woff2,webmanifest}"],
         skipWaiting: false,
         clientsClaim: false,
         cleanupOutdatedCaches: false,

@@ -1,0 +1,227 @@
+import { useState, useEffect, createContext, useContext } from "react";
+import {
+  load,
+  empty,
+  demo,
+  day,
+  clock,
+  wall,
+  date,
+  kilos,
+  kg,
+  number,
+  type Data,
+} from "./data";
+import type { FormInfo } from "./forms";
+import {
+  House,
+  HeartPulse,
+  Leaf,
+  Pill,
+  Files,
+  Scale,
+  Utensils,
+  GlassWater,
+  FlaskConical,
+  Timer,
+  Moon,
+  Footprints,
+  Syringe,
+  Bell,
+  Activity,
+} from "lucide-react";
+import type { Icon } from "./ui";
+export const nav = ["الرئيسية", "الصحة", "نمط الحياة", "الأدوية", "التقارير"];
+export const icons = [House, HeartPulse, Leaf, Pill, Files];
+export const signs: Record<string, Icon> = {
+  الضغط: HeartPulse,
+  الوزن: Scale,
+  الدواء: Pill,
+  وجبة: Utensils,
+  الماء: GlassWater,
+  التحاليل: FlaskConical,
+  الصيام: Timer,
+  النوم: Moon,
+  النشاط: Footprints,
+  حقنة: Syringe,
+  تذكير: Bell,
+  النبض: Activity,
+};
+export const tones: Record<string, string> = {
+  النبض: "rose",
+  الوزن: "purple",
+  الدواء: "blue",
+  وجبة: "orange",
+  الماء: "cyan",
+  التحاليل: "rose",
+};
+export const defaults = [
+  "ضغط الدم",
+  "النبض والوزن",
+  "تسجيل سريع",
+  "أدوية اليوم",
+  "بين الوجبات",
+  "تقدّم الوزن",
+  "شرب الماء",
+  "السجل الصحي",
+  "التذكيرات",
+];
+const initial = {
+  theme: "تلقائي",
+  hour: "24 ساعة",
+  unit: "kg",
+  length: "cm",
+  order: defaults,
+  hidden: [] as string[],
+  hide: false,
+  remind: true,
+  backup: false,
+  started: false,
+};
+const key = demo ? "pulse.preview" : "pulse.preferences";
+function read() {
+  try {
+    return {
+      ...initial,
+      ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+    } as typeof initial;
+  } catch {
+    return initial;
+  }
+}
+export function useModel() {
+  const [prefs, setPrefs] = useState(read),
+    [data, setData] = useState<Data>(empty),
+    [state, status] = useState("جارٍ فتح التخزين المحلي…"),
+    [page, setPage] = useState(nav[0]!),
+    [tab, setTab] = useState(""),
+    [sheet, open] = useState(""),
+    [form, setForm] = useState<FormInfo>(),
+    [failed, fail] = useState(false),
+    [saved, notify] = useState(0);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => notify(0), 1500);
+    return () => clearTimeout(t);
+  }, [saved]);
+  function update(change: Partial<typeof initial>) {
+    const next = { ...prefs, ...change };
+    setPrefs(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      fail(false);
+      notify(Date.now());
+    } catch {
+      fail(true);
+    }
+  }
+  function go(p: string, t = "") {
+    setPage(p);
+    setTab(t);
+    open("");
+    window.scrollTo(0, 0);
+  }
+  function edit(kind: string, other?: Omit<FormInfo, "kind">) {
+    setForm({ kind, ...other });
+    open(
+      kind === "الملف"
+        ? "تعديل الملف الشخصي"
+        : kind === "تناول"
+          ? "تسجيل الجرعة"
+          : (other?.record ? "تعديل " : "تسجيل ") + kind,
+    );
+  }
+  useEffect(() => {
+    load()
+      .then((d) => {
+        setData(d);
+        status(demo ? "بيانات تجريبية" : "التخزين المحلي جاهز");
+      })
+      .catch(() =>
+        status("تعذّر فتح السجلات المحلية. راجع التخزين أو تعارض السجلات."),
+      );
+  }, []);
+  useEffect(() => {
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    function apply() {
+      const dark =
+        prefs.theme === "ليلي" || (prefs.theme === "تلقائي" && mq.matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document
+        .querySelector("meta[name=theme-color]")
+        ?.setAttribute("content", dark ? "#0D1B2A" : "#F2F7F7");
+    }
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [prefs.theme]);
+  const bp = [...data.bp].sort((a, b) =>
+      b.measuredAt.localeCompare(a.measuredAt),
+    ),
+    weights = [...data.weights].sort((a, b) =>
+      b.measuredAt.localeCompare(a.measuredAt),
+    );
+  const p = data.profile,
+    b = bp[0],
+    w = weights[0],
+    unit = prefs.unit,
+    convert = (v: number) => number(v * (unit === "lb" ? 1 / 0.45359237 : 1));
+  const current = w ? kilos(w) : undefined,
+    base = p?.trackingStart
+      ? weights.filter((x) => day(x.measuredAt) >= p.trackingStart!).at(-1)
+      : undefined,
+    target = p?.targetWeight ? kg(p.targetWeight) : undefined;
+  const progress =
+    base && current && target && kilos(base) !== target
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              (100 * (current - kilos(base))) / (target - kilos(base)),
+            ),
+          ),
+        )
+      : undefined;
+  const bmi =
+    p?.height && current
+      ? number(
+          current /
+            (p.height.value * (p.height.unit === "cm" ? 0.01 : 0.0254)) ** 2,
+        )
+      : undefined;
+  const time = (t: string) => clock(t, prefs.hour === "12 ساعة");
+  const stamp = (t: string) =>
+    (day(t) === day() ? "اليوم" : date(t)) + " · " + time(wall(t));
+  return {
+    prefs,
+    update,
+    data,
+    state,
+    page,
+    tab,
+    go,
+    open,
+    sheet,
+    form,
+    edit,
+    failed,
+    saved,
+    p,
+    b,
+    w,
+    bp,
+    weights,
+    current,
+    base,
+    target,
+    progress,
+    unit,
+    convert,
+    bmi,
+    time,
+    stamp,
+  };
+}
+export const Context = createContext<ReturnType<typeof useModel> | null>(null);
+export const useApp = () => useContext(Context)!;
