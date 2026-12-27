@@ -155,6 +155,16 @@ function read() {
     return initial;
   }
 }
+const backupKey = "pulse.backup-download-started";
+function readBackupStarted() {
+  try {
+    const value = localStorage.getItem(backupKey);
+    if (value && Number.isFinite(Date.parse(value))) return value;
+  } catch {
+    // Browser storage can be unavailable.
+  }
+  return undefined;
+}
 export function useModel() {
   const [prefs, setPrefs] = useState(read),
     [data, setData] = useState<Data>(empty),
@@ -165,6 +175,25 @@ export function useModel() {
     [form, setForm] = useState<FormInfo>(),
     [failed, fail] = useState(false),
     [saved, notify] = useState(0);
+  const [backupStarted, setBackupStarted] = useState(readBackupStarted);
+  function markBackupStarted() {
+    if (demo) return;
+    const timestamp = new Date().toISOString();
+    setBackupStarted(timestamp);
+    try {
+      localStorage.setItem(backupKey, timestamp);
+    } catch {
+      // Retain the timestamp in memory for this session.
+    }
+  }
+  useEffect(() => {
+    if (demo) return;
+    const sync = (event: StorageEvent) => {
+      if (event.key === backupKey) setBackupStarted(readBackupStarted());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   useEffect(() => {
     if (!saved) return;
     const t = setTimeout(() => notify(0), 1500);
@@ -299,6 +328,8 @@ export function useModel() {
     (day(t) === day() ? "اليوم" : date(t)) + " · " + time(wall(t));
   return {
     prefs,
+    backupStarted,
+    markBackupStarted,
     refresh,
     update,
     data,

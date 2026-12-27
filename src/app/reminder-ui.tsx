@@ -5,11 +5,12 @@ import { Glyph, Toggle, Row, Empty } from "./ui";
 import {
   dailyKinds,
   dueReminders,
+  latestInjection,
   type DailyKind,
   type Reminder,
 } from "./reminders";
 import { reminderRules, type ReminderRules } from "../db/models";
-import { day, demo } from "./data";
+import { day, wall, demo } from "./data";
 
 const weekdays = [
   "الاثنين",
@@ -23,7 +24,9 @@ const weekdays = [
 const notice =
   "تظهر التنبيهات داخل التطبيق عند فتحه أو العودة إليه. لا يُضمن وصولها وهو مغلق.";
 export function ReminderSettings() {
-  const { prefs, update, go } = useApp();
+  const { prefs, update, go, data, time, backupStarted } = useApp();
+  const latest = latestInjection(data, Date.now());
+  const timestamp = (value: string) => day(value) + " · " + time(wall(value));
   const [rules, setRules] = useState(prefs.rules);
   const [error, show] = useState("");
   const [busy, wait] = useState(false);
@@ -74,6 +77,11 @@ export function ReminderSettings() {
             set({ ...rules, injection: { ...rules.injection, enabled } })
           }
         />
+        {latest && !prefs.hide && (
+          <small>
+            آخر حقنة مسجّلة · <bdi>{timestamp(latest.time)}</bdi>
+          </small>
+        )}
         {rules.injection.enabled && (
           <div className="pair">
             <label>
@@ -121,6 +129,11 @@ export function ReminderSettings() {
               on={rule.enabled}
               set={(enabled) => change(key, { ...rule, enabled })}
             />
+            {key === "backup" && backupStarted && !prefs.hide && (
+              <small>
+                آخر بدء لتنزيل نسخة · <bdi>{timestamp(backupStarted)}</bdi>
+              </small>
+            )}
             {rule.enabled && (
               <>
                 {rule.times.map((t, i) => (
@@ -195,7 +208,8 @@ function readStatus(today: string) {
   return { date: today, seen: [] as string[], hidden: [] as string[] };
 }
 export function useReminders() {
-  const { data, prefs, state, go, edit, open, time, sheet } = useApp();
+  const { data, prefs, state, go, edit, open, time, sheet, backupStarted } =
+    useApp();
   const [now, setNow] = useState(Date.now);
   const today = day(new Date(now));
   const [hidden, hide] = useState(() => readStatus(today).hidden);
@@ -228,11 +242,38 @@ export function useReminders() {
       window.removeEventListener("pageshow", schedule);
     };
   }, []);
+  useEffect(() => {
+    if (backupStarted) setNow(Date.now());
+  }, [backupStarted]);
   const due =
     !demo && prefs.remind && state === "التخزين المحلي جاهز"
-      ? dueReminders(data, prefs.rules, now)
+      ? dueReminders(data, prefs.rules, now, backupStarted)
       : [];
-  const list = due.filter((x) => !hidden.includes(x.key));
+  const list = due
+    .filter((x) => !hidden.includes(x.key))
+    .map((item) =>
+      prefs.hide
+        ? {
+            ...item,
+            title: item.kind === "medication" ? "موعد دواء" : item.title,
+            latestInjection: undefined,
+          }
+        : item,
+    );
+  const detail = (item: Reminder) => (
+    <>
+      {time(item.time)}
+      {item.latestInjection && (
+        <>
+          <br />
+          آخر حقنة مسجّلة ·{" "}
+          <bdi>
+            {day(item.latestInjection)} · {time(wall(item.latestInjection))}
+          </bdi>
+        </>
+      )}
+    </>
+  );
   const signature = list.map((x) => x.key).join("|");
   useEffect(() => {
     if (sheet || document.visibilityState !== "visible" || demo) return;
@@ -272,6 +313,7 @@ export function useReminders() {
   function action(item: Reminder) {
     setToast([]);
     if (item.kind === "medication") go("الأدوية");
+    else if (item.kind === "injection") go("الأدوية", "الحقن");
     else if (item.kind === "backup") open("نسخة احتياطية");
     else
       edit(
@@ -279,7 +321,6 @@ export function useReminders() {
           pressure: "الضغط",
           weight: "الوزن",
           water: "الماء",
-          injection: "حقنة",
         }[item.kind],
       );
   }
@@ -288,8 +329,10 @@ export function useReminders() {
       <aside className="reminder-banner" aria-live="polite">
         <button onClick={() => action(active[0]!)}>
           <Bell size={19} />
-          {active[0]!.title} · {time(active[0]!.time)}
-          {active.length > 1 ? " · +" + (active.length - 1) : ""}
+          <span>
+            {active[0]!.title} · {detail(active[0]!)}
+            {active.length > 1 ? " · +" + (active.length - 1) : ""}
+          </span>
         </button>
         <button
           className="round"
@@ -322,7 +365,7 @@ export function useReminders() {
             <div className="between" key={item.key}>
               <Row
                 title={item.title}
-                info={time(item.time)}
+                info={detail(item)}
                 action={() => action(item)}
               />
               <button

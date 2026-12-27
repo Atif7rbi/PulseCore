@@ -142,9 +142,12 @@ function Dashboard({ reminders }: { reminders: React.ReactNode }) {
         </div>
       )}
       {prefs.hide ? (
-        <button className="soft" onClick={() => update({ hide: false })}>
-          إظهار القياسات
-        </button>
+        <>
+          <button className="soft" onClick={() => update({ hide: false })}>
+            إظهار القياسات
+          </button>
+          {prefs.remind && !prefs.hidden.includes("التذكيرات") && reminders}
+        </>
       ) : (
         <div className="dashboard">
           {prefs.order

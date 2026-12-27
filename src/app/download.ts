@@ -3,6 +3,18 @@ export function download(blob: Blob, name: string) {
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  let event: MouseEvent | undefined;
+  link.addEventListener(
+    "click",
+    (e) => {
+      event = e;
+    },
+    { once: true },
+  );
+  try {
+    link.click();
+    if (!event || event.defaultPrevented) throw new Error("تعذّر بدء التنزيل");
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
 }

@@ -2,7 +2,6 @@ import { occurrencesOn } from "../db/occurrences";
 import type { ReminderRules } from "../db/models";
 import type { Data } from "./data";
 import { day, wall } from "./time";
-import { weekStart } from "./history";
 
 const daily = () => ({ enabled: false, times: ["09:00"] });
 export const defaultRules: ReminderRules = {
@@ -25,6 +24,7 @@ export type Reminder = {
   kind: DailyKind | "medication" | "injection";
   title: string;
   time: string;
+  latestInjection?: string;
 };
 
 export function doseSlots(data: Data, date: string, historical = false) {
@@ -45,7 +45,26 @@ export function doseSlots(data: Data, date: string, historical = false) {
     )
     .sort((a, b) => a.t.localeCompare(b.t));
 }
-export function dueReminders(data: Data, rules: ReminderRules, now: number) {
+export function latestInjection(data: Data, now: number) {
+  return data.extra.reduce<Data["extra"][number] | undefined>(
+    (latest, item) => {
+      if (
+        item.kind !== "حقنة" ||
+        item.entry?.row.deletedAt ||
+        Date.parse(item.time) > now
+      )
+        return latest;
+      return !latest || item.time > latest.time ? item : latest;
+    },
+    undefined,
+  );
+}
+export function dueReminders(
+  data: Data,
+  rules: ReminderRules,
+  now: number,
+  backupStarted?: string,
+) {
   const today = day(new Date(now));
   const time = wall(new Date(now));
   const result = new Map<string, Reminder>();
@@ -54,10 +73,11 @@ export function dueReminders(data: Data, rules: ReminderRules, now: number) {
     title: string,
     t: string,
     id: string = kind,
+    latestInjection?: string,
   ) => {
     if (t > time) return;
     const key = today + ":" + id + ":" + t;
-    result.set(key, { key, kind, title, time: t });
+    result.set(key, { key, kind, title, time: t, latestInjection });
   };
   if (rules.medication)
     for (const { m, t, log } of doseSlots(data, today)) {
@@ -66,16 +86,27 @@ export function dueReminders(data: Data, rules: ReminderRules, now: number) {
   const injection = rules.injection;
   if (
     injection.enabled &&
+    injection.time <= time &&
     (new Date(today).getUTCDay() || 7) === injection.weekday
   ) {
-    const recorded = data.extra.some(
-      (x) =>
-        x.kind === "حقنة" &&
-        !x.entry?.row.deletedAt &&
-        weekStart(x.time) === weekStart(today) &&
-        Date.parse(x.time) <= now,
-    );
-    if (!recorded) add("injection", "تسجيل الحقنة الأسبوعية", injection.time);
+    const latest = latestInjection(data, now);
+    const uncertain =
+      latest?.entry?.kind === "حقنة" && !latest.entry.row.confirmed;
+    // Earlier records cannot be assigned to this reminder with certainty.
+    if (
+      !latest ||
+      uncertain ||
+      day(latest.time) !== today ||
+      wall(latest.time) < injection.time
+    ) {
+      add(
+        "injection",
+        latest ? "مراجعة سجل الحقن" : "الحقن الأسبوعية",
+        injection.time,
+        "injection",
+        latest?.time,
+      );
+    }
   }
   const events = {
     pressure: data.bp.filter((x) => !x.deletedAt).map((x) => x.measuredAt),
@@ -83,7 +114,7 @@ export function dueReminders(data: Data, rules: ReminderRules, now: number) {
     water: data.extra
       .filter((x) => x.kind === "الماء" && !x.entry?.row.deletedAt)
       .map((x) => x.time),
-    backup: [],
+    backup: backupStarted ? [backupStarted] : [],
   };
   for (const kind of Object.keys(dailyKinds) as DailyKind[]) {
     const rule = rules[kind];

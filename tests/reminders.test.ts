@@ -228,3 +228,92 @@ test("optional reminder preferences preserve older settings and survive encrypte
     indexedDB.deleteDatabase("PulseCoreDB");
   }
 }, 15000);
+test("weekly reminder reviews early and late records across Riyadh Sunday/Monday without assigning a dose", () => {
+  const injection = (
+    time: string,
+    confirmed = true,
+    deletedAt?: string,
+  ): Extra => ({
+    kind: "حقنة",
+    time,
+    title: "اختبار",
+    value: "",
+    entry: {
+      kind: "حقنة",
+      row: {
+        ...metadata,
+        injectedAt: time,
+        deletedAt,
+        prescribedMg: 2.5,
+        site: "الذراع",
+        ...(confirmed
+          ? { confirmed: true, actualMg: 2.5 }
+          : { confirmed: false }),
+      },
+    },
+  });
+  const at = (date: string, extra: Extra[], weekday = 1) =>
+    dueReminders(
+      { ...empty, extra },
+      { ...defaultRules, injection: { enabled: true, weekday, time: "00:00" } },
+      Date.parse(date),
+    )[0];
+  const sunday = injection("2026-04-05T20:59:00.000Z");
+  const late = injection("2026-04-01T15:00:00.000Z");
+  const future = injection("2026-04-06T21:00:00.000Z");
+  const deleted = injection(midnight, true, midnight);
+  for (const entry of [sunday, late]) {
+    expect(at(midnight, [future, deleted, entry])).toMatchObject({
+      title: "مراجعة سجل الحقن",
+      latestInjection: entry.time,
+    });
+  }
+  expect(at(midnight, [late, sunday])?.latestInjection).toBe(sunday.time);
+  expect(at(midnight, [injection(midnight)])).toBeUndefined();
+  expect(at(midnight, [injection(midnight, false)])).toMatchObject({
+    title: "مراجعة سجل الحقن",
+    latestInjection: midnight,
+  });
+  expect(at(midnight, [deleted, future])?.latestInjection).toBeUndefined();
+  const sameDay = {
+    ...defaultRules,
+    injection: { enabled: true, weekday: 1, time: "09:00" },
+  };
+  const afterSlot = Date.parse("2026-04-06T08:00:00.000Z");
+  expect(
+    dueReminders(
+      { ...empty, extra: [injection(midnight)] },
+      sameDay,
+      afterSlot,
+    )[0]?.title,
+  ).toBe("مراجعة سجل الحقن");
+  expect(
+    dueReminders(
+      { ...empty, extra: [injection("2026-04-06T07:30:00.000Z")] },
+      sameDay,
+      afterSlot,
+    ),
+  ).toHaveLength(0);
+  const nextSunday = "2026-04-11T21:00:00.000Z";
+  expect(at(nextSunday, [injection(midnight)], 7)).toMatchObject({
+    title: "مراجعة سجل الحقن",
+    latestInjection: midnight,
+  });
+});
+test("backup initiation satisfies elapsed Riyadh slots only, never future or previous-day slots", () => {
+  const schedule = {
+    ...defaultRules,
+    backup: { enabled: true, times: ["00:00", "10:00", "15:00"] },
+  };
+  const at = (instant: string, started?: string) =>
+    dueReminders(empty, schedule, Date.parse(instant), started).map(
+      (x) => x.time,
+    );
+  const start = "2026-04-06T07:30:00.000Z";
+  expect(at(start)).toEqual(["00:00", "10:00"]);
+  expect(at(start, start)).toEqual([]);
+  expect(at("2026-04-06T12:00:00.000Z", start)).toEqual(["15:00"]);
+  expect(at("2026-04-06T21:00:00.000Z", start)).toEqual(["00:00"]);
+  expect(at(midnight, start)).toEqual(["00:00"]);
+  expect(at(midnight, "2026-04-05T20:59:59.000Z")).toEqual(["00:00"]);
+});

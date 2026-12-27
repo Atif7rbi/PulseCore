@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import { LocalRecords } from "../db/database";
 import { exportBackup, inspectBackup } from "../db/backup";
 import { day } from "./data";
@@ -23,7 +23,14 @@ const names: Record<string, string> = {
   injection_logs: "الحقن",
 };
 export function Backup() {
-  const { sheet, open, prefs, refresh, go } = useApp();
+  const { sheet, open, prefs, refresh, go, markBackupStarted } = useApp();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const restore = sheet === "استعادة نسخة";
   const [encrypt, setEncrypt] = useState(prefs.backup);
   const [file, setFile] = useState<File>();
@@ -62,10 +69,12 @@ export function Backup() {
           if (encrypt && password !== repeat)
             throw new Error("كلمتا المرور غير متطابقتين");
           const json = await exportBackup(db, encrypt ? password : undefined);
+          if (!mounted.current) return;
           download(
             new Blob([json], { type: "application/json" }),
             "PulseCore-" + day() + (encrypt ? "-encrypted" : "") + ".json",
           );
+          markBackupStarted();
           open("");
         }
       } finally {
@@ -141,6 +150,9 @@ export function Backup() {
       ) : (
         <>
           <p>تشمل النسخة جميع السجلات والصور والإعدادات والسجلات المحذوفة.</p>
+          <small>
+            يُسجّل وقت بدء التنزيل، ويُرجى التحقق من حفظ الملف في المتصفح.
+          </small>
           <Toggle
             label="تشفير النسخة بكلمة مرور"
             on={encrypt}
