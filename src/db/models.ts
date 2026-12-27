@@ -30,7 +30,13 @@ const prescription = z.strictObject({
   ]),
 });
 export type Prescription = z.infer<typeof prescription>;
-export const mealTypes = ["فطور", "غداء", "عشاء", "وجبة خفيفة"] as const;
+export const mealTypes = [
+  "فطور",
+  "غداء",
+  "عشاء",
+  "وجبة خفيفة",
+  "مشروب",
+] as const;
 export const labCategories = [
   "الدهون",
   "الجلوكوز",
@@ -82,7 +88,7 @@ export const fields = {
     category: z.enum(labCategories),
     test: text,
     result: text,
-    unit: text,
+    unit: text.optional(),
     range: text.optional(),
     testDate: dateOnly.refine((d) => d <= riyadhDate(new Date().toISOString())),
     notes,

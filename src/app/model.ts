@@ -167,6 +167,7 @@ export function useModel() {
     const d = await load();
     setData(d);
     if (d.settings) setPrefs(fromSettings(d.settings));
+    else if (!demo) setPrefs(initial);
     status(demo ? "بيانات تجريبية" : "التخزين المحلي جاهز");
   }
   async function update(change: Partial<typeof initial>) {
@@ -201,10 +202,14 @@ export function useModel() {
   useEffect(() => {
     load()
       .then(async (d) => {
-        if (!demo && !d.settings && localStorage.getItem(key))
+        if (!demo && !d.settings && localStorage.getItem(key)) {
           await writeSettings(read());
+          await refresh();
+          return;
+        }
         setData(d);
         if (d.settings) setPrefs(fromSettings(d.settings));
+        else if (!demo) setPrefs(initial);
         status(demo ? "بيانات تجريبية" : "التخزين المحلي جاهز");
       })
       .catch(() =>

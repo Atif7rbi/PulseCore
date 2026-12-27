@@ -1,0 +1,257 @@
+import "fake-indexeddb/auto";
+import { beforeEach, afterEach, test, expect, vi } from "vitest";
+import { LocalRecords, schemaV1 } from "../src/db/database";
+import { exportBackup, inspectBackup } from "../src/db/backup";
+import {
+  buildReport,
+  periodRange,
+  compareRanges,
+  markdown,
+  sections,
+} from "../src/app/report";
+import { history } from "../src/app/history";
+import type { Data } from "../src/app/data";
+let db: LocalRecords;
+beforeEach(() => {
+  db = new LocalRecords();
+});
+afterEach(async () => {
+  db.close();
+  await indexedDB.deleteDatabase("PulseCoreDB");
+  vi.restoreAllMocks();
+});
+const date = "2026-03-01";
+const event = "2026-02-28T21:00:00.000Z";
+const earlier = "2026-02-28T20:59:00.000Z";
+const prescription = {
+  dosage: "A",
+  schedule: { frequency: "daily" as const, times: ["00:00"] },
+};
+async function seed() {
+  await db.create("profile", {
+    name: "هوية خاصة",
+    birthDate: "1990-03-01",
+    photo: new Blob(["sample-photo"], { type: "image/png" }),
+    height: { value: 180, unit: "cm" },
+  });
+  const med = await db.create("medications", {
+    name: "دواء تجريبي",
+    prescription,
+    state: "active",
+  });
+  await db.logDose({
+    medicationId: med.id,
+    scheduledAt: event,
+    status: "taken",
+    takenAt: event,
+  });
+  await db.changePrescription(
+    med.id,
+    { ...prescription, dosage: "B" },
+    "2026-03-01T00:00:00.000Z",
+  );
+  await db.archive(med.id);
+  await db.create("fasting_sessions", { startAt: earlier });
+  await db.create("meal_logs", {
+    name: "قهوة",
+    type: "مشروب",
+    contents: "حليب",
+    eatenAt: event,
+  });
+  await db.create("lab_results", {
+    category: "أخرى",
+    test: "فحص",
+    result: "سلبي",
+    testDate: date,
+  });
+  await db.create("water_logs", { ml: 250, drankAt: event });
+}
+test("full round trip preserves identifiers, timestamps, photo and history", async () => {
+  await seed();
+  const raw = await exportBackup(db);
+  const original = JSON.parse(raw);
+  expect(original.appVersion).toBe("1.0.0");
+  expect(Object.keys(original.stores)).toHaveLength(14);
+  const checked = await inspectBackup(raw);
+  await db.create("water_logs", { ml: 500, drankAt: event });
+  await checked.restore(db);
+  expect(JSON.parse(await exportBackup(db)).stores).toEqual(original.stores);
+  expect(await (await db.current("profile"))?.photo?.text()).toBe(
+    "sample-photo",
+  );
+  expect((await db.list("medication_logs"))[0]?.dosageSnapshot).toBe("A");
+});
+test("legacy V1 and V2 restore without a new manifest", async () => {
+  await seed();
+  const { database, exportedAt, stores } = JSON.parse(await exportBackup(db));
+  for (const version of [1, 2]) {
+    const subset =
+      version === 1
+        ? Object.fromEntries(
+            Object.keys(schemaV1).map((name) => [name, stores[name]]),
+          )
+        : stores;
+    const preview = await inspectBackup(
+      JSON.stringify({ database, exportedAt, version, stores: subset }),
+    );
+    await preview.restore(db);
+    expect(await db.list("water_logs")).toHaveLength(version === 1 ? 0 : 1);
+    expect((await db.list("medication_changes"))[0]?.updated.dosage).toBe("B");
+  }
+});
+test("invalid or incomplete files cannot replace records", async () => {
+  await seed();
+  const original = JSON.parse(await exportBackup(db));
+  const legacy = {
+    database: original.database,
+    exportedAt: original.exportedAt,
+    version: 2,
+    stores: original.stores,
+  };
+  const invalid = [
+    "{",
+    JSON.stringify({ ...legacy, version: 3 }),
+    JSON.stringify({ ...legacy, stores: {} }),
+    JSON.stringify({
+      ...original,
+      stores: { ...original.stores, water_logs: [] },
+    }),
+    ...(
+      [
+        (s: typeof original.stores) => s.water_logs.push(s.water_logs[0]),
+        (s) => (s.medication_logs[0].medicationId = crypto.randomUUID()),
+        (s) => (s.profile[0].photo.base64 = "invalid"),
+        (s) => (s.water_logs[0].ml = -1),
+        (s) => (s.medication_changes[0].updated.dosage = "C"),
+        (s) => s.profile.push({ ...s.profile[0], id: crypto.randomUUID() }),
+      ] as ((s: typeof original.stores) => unknown)[]
+    ).map((change) => {
+      const copy = structuredClone(legacy);
+      change(copy.stores);
+      return JSON.stringify(copy);
+    }),
+  ];
+  for (const text of invalid)
+    await expect(inspectBackup(text)).rejects.toThrow();
+  expect(JSON.parse(await exportBackup(db)).stores).toEqual(original.stores);
+});
+test("failure during replacement rolls back prior writes", async () => {
+  await seed();
+  const prepared = await inspectBackup(await exportBackup(db));
+  await db.create("water_logs", { ml: 550, drankAt: event });
+  const before = await db.snapshot();
+  const dbAccess = db as unknown as {
+    db: { table: (name: string) => { bulkAdd: () => Promise<void> } };
+  };
+  const table = dbAccess.db.table("water_logs");
+  vi.spyOn(table, "bulkAdd").mockRejectedValueOnce(new Error("write failed"));
+  await expect(prepared.restore(db)).rejects.toThrow();
+  expect((await db.snapshot()).stores).toEqual(before.stores);
+});
+test("encrypted round trip, fresh salt and IV, wrong password and tampering", async () => {
+  await seed();
+  const password = "synthetic-password";
+  const raw = await exportBackup(db, password);
+  const a = JSON.parse(raw),
+    b = JSON.parse(await exportBackup(db, password));
+  expect(a.salt).not.toBe(b.salt);
+  expect(a.iv).not.toBe(b.iv);
+  expect(raw).not.toContain("هوية خاصة");
+  expect(raw).not.toContain(password);
+  await expect(inspectBackup(raw, "wrong")).rejects.toThrow();
+  await expect(
+    inspectBackup(
+      JSON.stringify({
+        ...a,
+        payload: (a.payload[0] === "A" ? "B" : "A") + a.payload.slice(1),
+      }),
+      password,
+    ),
+  ).rejects.toThrow();
+  await expect(
+    inspectBackup(JSON.stringify({ ...a, version: 2 }), password),
+  ).rejects.toThrow();
+  expect(await db.list("water_logs")).toHaveLength(1);
+  const checked = await inspectBackup(raw, password);
+  await checked.restore(db);
+  expect((await db.current("profile"))?.name).toBe("هوية خاصة");
+}, 15000);
+test("Riyadh dates, units, changes, BMI, selected sections and identity exclusion", async () => {
+  await seed();
+  const bp = {
+    arm: "left",
+    pressureUnit: "mmHg",
+    systolic: 120,
+    diastolic: 80,
+    pulse: 72,
+    measuredAt: event,
+  } as const;
+  await db.create("blood_pressure_records", bp);
+  await db.create("blood_pressure_records", {
+    ...bp,
+    measuredAt: earlier,
+    systolic: 110,
+  });
+  const removed = await db.create("blood_pressure_records", {
+    ...bp,
+    systolic: 999,
+  });
+  await db.remove("blood_pressure_records", removed.id);
+  await db.create("weight_records", {
+    weight: 180,
+    unit: "lb",
+    measuredAt: event,
+  });
+  await db.create("weight_records", {
+    weight: 80,
+    unit: "kg",
+    measuredAt: "2026-03-01T10:00:00.000Z",
+  });
+  const data: Data = {
+    profile: await db.current("profile"),
+    bp: await db.list("blood_pressure_records"),
+    weights: await db.list("weight_records"),
+    meds: await db.list("medications"),
+    logs: await db.list("medication_logs"),
+    changes: await db.list("medication_changes"),
+    fasts: await db.list("fasting_sessions"),
+    extra: await history(db),
+  };
+  const range = { start: date, end: date };
+  const options = {
+    type: "تقرير",
+    range,
+    selection: sections,
+    anonymous: true,
+    previous: { start: "2026-02-28", end: "2026-02-28" },
+  };
+  const report = buildReport(data, options);
+  const text = markdown(report);
+  expect(text).not.toMatch(/هوية خاصة|1990-03-01|sample-photo|999|undefined/);
+  expect(text).toContain("الفرق +10 mmHg");
+  expect(text).toContain("180 lb");
+  expect(text).toContain("BMI 24.7");
+  expect(text).toContain("سلبي");
+  expect(text).toContain("| 2026-03-01 | أخرى");
+  expect(text).toContain("قهوة");
+  expect(text).not.toContain("- الوجبات ·");
+  expect(report.blocks[1]?.charts[0]?.values).toEqual([81.6, 80]);
+  expect(
+    markdown(
+      buildReport(data, { ...options, selection: ["الوزن"], anonymous: false }),
+    ),
+  ).toContain("هوية خاصة");
+  expect(
+    markdown(buildReport(data, { ...options, selection: ["الوزن"] })),
+  ).not.toContain("دواء تجريبي");
+  expect(periodRange("آخر 7 أيام", date, range).start).toBe("2026-02-23");
+  expect(periodRange("آخر 30 يومًا", date, range).start).toBe("2026-01-31");
+  expect(compareRanges("شهر بشهر", date, range, range).previous).toEqual({
+    start: "2026-02-01",
+    end: "2026-02-28",
+  });
+  expect(compareRanges("أسبوع بأسبوع", date, range, range).previous).toEqual({
+    start: "2026-02-16",
+    end: "2026-02-22",
+  });
+});

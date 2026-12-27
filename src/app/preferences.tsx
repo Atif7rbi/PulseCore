@@ -6,14 +6,9 @@ import {
   SlidersHorizontal,
   Palette,
   ShieldCheck,
-  FileText,
-  Copy,
-  Share2,
-  FileDown,
-  Check,
 } from "lucide-react";
 import { Row, Tabs, Toggle, Glyph } from "./ui";
-import { backup } from "./save";
+import { Backup } from "./backup";
 import { demo } from "./data";
 import { useApp, defaults } from "./model";
 import { Goals } from "./health";
@@ -22,13 +17,15 @@ export function Avatar() {
   const { p } = useApp();
   const [src, set] = useState("");
   useEffect(() => {
-    if (p?.photo) {
-      const url = URL.createObjectURL(p.photo);
-      set(url);
-      return () => URL.revokeObjectURL(url);
+    if (!p?.photo) {
+      set("");
+      return;
     }
+    const url = URL.createObjectURL(p.photo);
+    set(url);
+    return () => URL.revokeObjectURL(url);
   }, [p]);
-  return src ? (
+  return src && p?.photo ? (
     <img className="avatar" src={src} alt="" />
   ) : (
     <span className="avatar">{p?.name?.[0] ?? <UserRound />}</span>
@@ -165,10 +162,15 @@ export function Settings() {
           on={p.backup}
           set={(backup) => update({ backup })}
         />
-        <small>التشفير مؤجل. النسخة الأساسية بصيغة JSON غير مشفّرة.</small>
+        <small>يمكنك حماية النسخة بكلمة مرور. التقارير الصحية غير مشفّرة.</small>
         {!demo && (
           <button className="soft" onClick={() => open("نسخة احتياطية")}>
             تصدير نسخة JSON
+          </button>
+        )}
+        {!demo && (
+          <button className="soft" onClick={() => open("استعادة نسخة")}>
+            استعادة نسخة
           </button>
         )}
       </section>
@@ -226,36 +228,7 @@ export function Customize() {
 }
 export function Welcome() {
   const { open, update, edit, sheet } = useApp();
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (sheet === "نسخة احتياطية")
-    return (
-      <>
-        <p>
-          يشمل الملف البيانات الشخصية والصور والسجلات المحذوفة والإعدادات. احفظه
-          في مكان آمن على جهازك.
-        </p>
-        <p className="notice">ملف JSON غير مشفّر</p>
-        {error && <p role="alert">تعذّر تجهيز النسخة</p>}
-        <button
-          className="primary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await backup();
-              open("");
-            } catch {
-              setError(true);
-              setBusy(false);
-            }
-          }}
-        >
-          تنزيل الملف
-        </button>
-        <button onClick={() => open("")}>إلغاء</button>
-      </>
-    );
+  if (sheet === "نسخة احتياطية" || sheet === "استعادة نسخة") return <Backup />;
   if (sheet === "استعادة الترتيب")
     return (
       <>
@@ -302,156 +275,6 @@ export function Welcome() {
       >
         تخطي الآن
       </button>
-    </>
-  );
-}
-const types = [
-  "التقرير الصحي الشامل",
-  "تقرير ضغط الدم",
-  "تقرير الوزن",
-  "تقرير الأدوية",
-  "تقرير الصيام والتغذية",
-  "تقرير التحاليل",
-];
-const sections = [
-  "ضغط الدم",
-  "الوزن",
-  "الأدوية",
-  "الصيام والتغذية",
-  "التحاليل",
-];
-export function Reports() {
-  const { p } = useApp();
-  const [type, set] = useState(types[0]!),
-    [period, filter] = useState("آخر 7 أيام"),
-    [show, preview] = useState(false),
-    [anon, hide] = useState(true),
-    [compare, toggle] = useState(false),
-    [list, select] = useState(sections),
-    [start, from] = useState(day()),
-    [end, to] = useState(day());
-  const custom = period === "فترة مخصصة";
-  return (
-    <>
-      <section>
-        <h3>
-          <Glyph icon={FileText} />
-          نوع التقرير
-        </h3>
-        <select
-          aria-label="نوع التقرير"
-          value={type}
-          onChange={(e) => {
-            set(e.target.value);
-            const i = types.indexOf(e.target.value);
-            select(i ? [sections[i - 1]!] : sections);
-            preview(false);
-          }}
-        >
-          {types.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-        <h3>الفترة</h3>
-        <Tabs
-          items={[
-            "اليوم",
-            "آخر 7 أيام",
-            "آخر 30 يومًا",
-            "فترة مخصصة",
-            "جميع السجلات",
-          ]}
-          value={period}
-          set={filter}
-        />
-        {custom && (
-          <>
-            <div className="pair">
-              <label>
-                من
-                <input
-                  type="date"
-                  value={start}
-                  onChange={(e) => from(e.target.value)}
-                />
-              </label>
-              <label>
-                إلى
-                <input
-                  type="date"
-                  value={end}
-                  onChange={(e) => to(e.target.value)}
-                />
-              </label>
-            </div>
-            {start > end && <p role="alert">تحقق من ترتيب التاريخين</p>}
-          </>
-        )}
-      </section>
-      <section>
-        <h3>الأقسام</h3>
-        <div className="choices">
-          {sections.map((x) => (
-            <button
-              key={x}
-              aria-pressed={list.includes(x)}
-              onClick={() =>
-                select(
-                  list.includes(x) ? list.filter((a) => a !== x) : [...list, x],
-                )
-              }
-            >
-              {list.includes(x) && <Check size={16} />}
-              {x}
-            </button>
-          ))}
-        </div>
-        <Toggle label="مقارنة بالفترة السابقة" on={compare} set={toggle} />
-        <Toggle label="إزالة بيانات الهوية" on={anon} set={hide} />
-      </section>
-      <button
-        className="primary"
-        disabled={!list.length || (custom && (!start || !end || start > end))}
-        onClick={() => preview(!show)}
-      >
-        {show ? "إخفاء المعاينة" : "معاينة التقرير"}
-      </button>
-      {show && (
-        <section>
-          <small>معاينة الهيكل</small>
-          <h3>{type}</h3>
-          {!anon && p?.name}
-          <p>
-            {custom ? start + " – " + end : period}
-            {compare ? " · مع المقارنة" : ""}
-          </p>
-          {list.map((t) => (
-            <Row key={t} title={t} end="—" />
-          ))}
-        </section>
-      )}
-      <section>
-        <h3>التصدير والمشاركة</h3>
-        <small>غير متاحين في نسخة المعاينة</small>
-        <div className="pair">
-          <button disabled>
-            <FileDown />
-            PDF
-          </button>
-          <button disabled>
-            <FileText />
-            Markdown
-          </button>
-          <button disabled>
-            <Copy />
-            نسخ الملخص
-          </button>
-          <button disabled>
-            <Share2 />
-            مشاركة
-          </button>
-        </div>
-      </section>
     </>
   );
 }

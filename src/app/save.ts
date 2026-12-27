@@ -96,9 +96,9 @@ export async function save(
     } else if (info.kind === "وجبة") {
       const old = info.entry?.kind === "وجبة" ? info.entry.row : undefined;
       const record = fields.meal_logs.parse({
-        name: text("اسم الوجبة"),
+        name: text("اسم الوجبة") || text("اسم المشروب"),
         type: text("الوجبة"),
-        contents: text("الأطعمة"),
+        contents: text("الأطعمة") || text("المكونات"),
         eatenAt: instant("التسجيل", old?.eatenAt),
         notes: text("ملاحظات") || undefined,
         calories: num("السعرات"),
@@ -147,7 +147,7 @@ export async function save(
         category: text("الفئة"),
         test: text("اسم التحليل"),
         result: text("النتيجة"),
-        unit: text("الوحدة الأصلية"),
+        unit: text("الوحدة الأصلية") || undefined,
         range: text("النطاق المرجعي") || undefined,
         testDate: text("تاريخ التحليل"),
         notes: text("ملاحظات") || undefined,
@@ -278,45 +278,6 @@ export async function remove(info: FormInfo, profileId?: string) {
     else if (info.med) await db.archive(info.med.id);
     else if (info.kind === "الملف" && profileId)
       await db.remove("profile", profileId);
-  } finally {
-    db.close();
-  }
-}
-export async function backup() {
-  const db = new LocalRecords();
-  await db.open();
-  try {
-    const snapshot = await db.snapshot();
-    const profiles = [];
-    for (const row of snapshot.stores.profile ?? []) {
-      if ("photo" in row && row.photo instanceof Blob) {
-        const photo = row.photo;
-        const bytes = new Uint8Array(await photo.arrayBuffer());
-        const parts = [];
-        for (let i = 0; i < bytes.length; i += 8192)
-          parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
-        profiles.push({
-          ...row,
-          photo: { type: photo.type, base64: btoa(parts.join("")) },
-        });
-      } else profiles.push(row);
-    }
-    const url = URL.createObjectURL(
-      new Blob(
-        [
-          JSON.stringify({
-            ...snapshot,
-            stores: { ...snapshot.stores, profile: profiles },
-          }),
-        ],
-        { type: "application/json" },
-      ),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "PulseCore-" + day() + ".json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
   } finally {
     db.close();
   }

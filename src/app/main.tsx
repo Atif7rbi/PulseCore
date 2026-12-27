@@ -30,8 +30,8 @@ import {
   Settings,
   Customize,
   Welcome,
-  Reports,
 } from "./preferences";
+import { Reports } from "./reports";
 import { Form, actions } from "./forms";
 import { Sheet, Glyph, Row, Empty } from "./ui";
 import "../styles/main.css";
@@ -286,9 +286,12 @@ function Shell() {
         <Sheet key={sheet} title={sheet} close={() => open("")}>
           {sheet === "المظهر" ? (
             <Theme />
-          ) : ["مرحبًا بك", "استعادة الترتيب", "نسخة احتياطية"].includes(
-              sheet,
-            ) ? (
+          ) : [
+              "مرحبًا بك",
+              "استعادة الترتيب",
+              "نسخة احتياطية",
+              "استعادة نسخة",
+            ].includes(sheet) ? (
             <Welcome />
           ) : (
             form && <Form info={form} data={data} finish={() => open("")} />

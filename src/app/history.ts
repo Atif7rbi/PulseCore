@@ -97,7 +97,7 @@ export async function history(db: LocalRecords) {
       kind: "التحاليل",
       title: row.test,
       time: row.testDate,
-      value: row.result + " " + row.unit,
+      value: row.unit ? row.result + " " + row.unit : row.result,
       detail: join(
         row.category,
         row.range ? "المرجع " + row.range : undefined,
@@ -132,7 +132,7 @@ export function daily(entries: import("./data").Extra[]) {
   for (const item of rows) {
     const entry = item.entry;
     if (entry?.kind === "الماء") water += entry.row.ml;
-    else if (entry?.kind === "وجبة") meals++;
+    else if (entry?.kind === "وجبة" && entry.row.type !== "مشروب") meals++;
     else if (entry?.kind === "النشاط") {
       minutes += entry.row.minutes;
       steps += entry.row.steps ?? 0;

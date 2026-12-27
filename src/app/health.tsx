@@ -454,12 +454,12 @@ export function Extra({ kind }: { kind: string }) {
               <>
                 <bdi>{previous.testDate}</bdi> ·{" "}
                 <bdi>
-                  {previous.result} {previous.unit}
+                  {previous.result} {previous.unit ?? ""}
                 </bdi>
                 <br />
                 <bdi>{recent.testDate}</bdi> ·{" "}
                 <bdi>
-                  {recent.result} {recent.unit}
+                  {recent.result} {recent.unit ?? ""}
                 </bdi>
               </>
             }

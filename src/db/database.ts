@@ -125,6 +125,18 @@ export class LocalRecords {
       };
     });
   }
+  async replaceAll(stores: Record<Store, Rows[Store][]>) {
+    await this.atomic(async () => {
+      for (const table of this.db.tables) {
+        const key = table.name as Store;
+        await table.clear();
+        const rows = await Promise.all(
+          stores[key].map((row) => this.encodePhoto(key, row)),
+        );
+        await table.bulkAdd(rows);
+      }
+    });
+  }
   async list<K extends Store>(key: K) {
     return this.table(key)
       .filter((row) => !row.deletedAt)

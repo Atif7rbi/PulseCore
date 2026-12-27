@@ -117,6 +117,8 @@ export function Form({
     [err, error] = useState(""),
     [review, show] = useState<[string, string][]>(),
     [birth, setBirth] = useState(p?.birthDate ?? "");
+  const [unitless, setUnitless] = useState(!!lab && !lab.unit);
+  const [beverage, setBeverage] = useState(meal?.type === "مشروب");
   const [photo, setPhoto] = useState("");
   const [clearPhoto, setClearPhoto] = useState(false);
   const field = (
@@ -260,9 +262,18 @@ export function Form({
     ),
     وجبة: (
       <>
-        {field("اسم الوجبة", "text", meal?.name)}
-        {select("الوجبة", mealTypes, meal?.type)}
-        {field("الأطعمة", "text", meal?.contents)}
+        <Toggle label="مشروب غير الماء" on={beverage} set={setBeverage} />
+        {field(beverage ? "اسم المشروب" : "اسم الوجبة", "text", meal?.name)}
+        {beverage ? (
+          <input type="hidden" name="الوجبة" value="مشروب" />
+        ) : (
+          select(
+            "الوجبة",
+            mealTypes.filter((x) => x !== "مشروب"),
+            meal?.type,
+          )
+        )}
+        {field(beverage ? "المكونات" : "الأطعمة", "text", meal?.contents)}
         <details
           open={
             !!meal &&
@@ -335,8 +346,9 @@ export function Form({
         </datalist>
         <div className="pair">
           {field("النتيجة", "text", lab?.result)}
-          {field("الوحدة الأصلية", "text", lab?.unit)}
+          {!unitless && field("الوحدة الأصلية", "text", lab?.unit)}
         </div>
+        <Toggle label="نتيجة بلا وحدة" on={unitless} set={setUnitless} />
         {field("النطاق المرجعي", "text", lab?.range, true)}
         {field("تاريخ التحليل", "date", lab?.testDate ?? day())}
       </>
