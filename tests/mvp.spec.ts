@@ -182,7 +182,10 @@ test("multiple doses, revision and archival preserve historical prescription", a
   await save(p);
   await shot(p, "medication-schedule");
   await click(p, "أدويتي");
-  await p.getByRole("button", { name: /دواء تجريبي/ }).click();
+  await p
+    .locator("main")
+    .getByRole("button", { name: /دواء تجريبي/ })
+    .click();
   await click(p, "تغيير الوصفة");
   await fill(p, "الجرعة الموصوفة", "ب");
   await save(p);
@@ -195,7 +198,10 @@ test("multiple doses, revision and archival preserve historical prescription", a
   await click(p, "أرشفة الدواء");
   await click(p, "تأكيد أرشفة الدواء");
   await expect(
-    p.getByRole("button", { name: /دواء تجريبي/ }).first(),
+    p
+      .locator("main")
+      .getByRole("button", { name: /دواء تجريبي/ })
+      .first(),
   ).toBeVisible();
   await click(p, "السجل");
   await expect(p.getByText(/أ · .*التناول/)).toBeVisible();
@@ -287,7 +293,10 @@ test("historical schedule respects prescription changes, archive and logged slot
   await fill(p, "موعد 2", "10:00");
   await save(p);
   await click(p, "أدويتي");
-  await p.getByRole("button", { name: /اختبار التاريخ/ }).click();
+  await p
+    .locator("main")
+    .getByRole("button", { name: /اختبار التاريخ/ })
+    .click();
   await click(p, "تغيير الوصفة");
   await fill(p, "الجرعة الموصوفة", "الثانية");
   await fill(p, "تاريخ بدء الوصفة", "2026-04-04");

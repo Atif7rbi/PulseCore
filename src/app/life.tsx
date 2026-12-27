@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
 import { BookOpen, Timer, Pill, Clock3, CheckCircle2 } from "lucide-react";
+import { topics, rotatingTopic } from "./education";
+import { since, lastMeal } from "./session";
 import { useApp, signs, tones } from "./model";
-import { occurrencesOn, canMarkMissed } from "../db/occurrences";
+import { canMarkMissed } from "../db/occurrences";
+import { doseSlots } from "./reminders";
 import { day, elapsed, type Extra as EventRow } from "./data";
 import { Row, Add, Empty, Tabs, Glyph } from "./ui";
 import { Extra } from "./health";
@@ -14,25 +17,37 @@ export function TimerCard({ full = false }: { full?: boolean }) {
     return () => clearInterval(t);
   }, []);
   const active = data.fasts.find((x) => !x.endAt);
+  const meal = lastMeal(data.extra, now);
   return (
     <section className="center">
       <h3>
         <Glyph icon={Timer} />
         بين الوجبات
       </h3>
+      <small>مدة الجلسة اليدوية</small>
       <div className={full ? "dial" : "value"} dir="ltr">
-        {active
-          ? elapsed(
-              Math.max(
-                0,
-                Math.floor((now - Date.parse(active.startAt)) / 1000),
-              ),
-            )
-          : "00:00:00"}
+        {active ? since(active.startAt, now) : "00:00:00"}
       </div>
       <small>
         {active ? "البداية · " + stamp(active.startAt) : "لا توجد جلسة نشطة"}
       </small>
+      <div className="meal-clock">
+        <div>
+          <strong>آخر وجبة مسجّلة</strong>
+          <small>
+            {meal
+              ? meal.title + " · " + stamp(meal.time)
+              : "لا توجد وجبة مسجّلة"}
+          </small>
+        </div>
+        {meal && (
+          <div>
+            <small>منذ الوجبة</small>
+            <bdi dir="ltr">{since(meal.time, now)}</bdi>
+          </div>
+        )}
+      </div>
+      {full && <small>تسجيل وجبة لا يبدأ الجلسة اليدوية ولا ينهيها.</small>}
       <div className="pair">
         <button
           className="primary"
@@ -64,17 +79,80 @@ export function TimerCard({ full = false }: { full?: boolean }) {
     </section>
   );
 }
-const topics = [
-  "الهضم",
-  "تنظيم الجلوكوز",
-  "الإنسولين",
-  "وظائف الكبد",
-  "الجليكوجين",
-  "مصادر الطاقة",
-  "الأحماض الدهنية",
-  "الكيتونات",
-  "الترطيب والتغذية",
-];
+function Education() {
+  const { data } = useApp();
+  const start = data.fasts.find((x) => !x.endAt)?.startAt;
+  const [now, tick] = useState(Date.now);
+  const [selected, select] = useState<number>();
+  useEffect(() => {
+    if (!start) return;
+    const id = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [start]);
+  const index = selected ?? rotatingTopic(start, now);
+  const card = topics[index]!;
+  return (
+    <>
+      <section className="education">
+        <small>
+          دليل بين الوجبات · {index + 1} / {topics.length}
+        </small>
+        <h2>{card.title}</h2>
+        <p>{card.body}</p>
+        <small>
+          يتغيّر موضوع القراءة كل ساعة أثناء الجلسة. توقيت البطاقة لا يحدّد وقت
+          حدوث أي عملية في الجسم.
+        </small>
+        <details>
+          <summary>المصدر · {card.source}</summary>
+          <a
+            href={card.url}
+            rel="noreferrer noopener"
+            target="_blank"
+            dir="ltr"
+          >
+            {card.url}
+          </a>
+          {card.safety && (
+            <a href={card.safety} target="_blank" rel="noreferrer noopener">
+              NHS · الجفاف وطلب المساعدة
+            </a>
+          )}
+        </details>
+        <div className="between">
+          <button disabled={!index} onClick={() => select(index - 1)}>
+            السابق
+          </button>
+          {start && selected !== undefined && (
+            <button className="link" onClick={() => select(undefined)}>
+              عرض تلقائي
+            </button>
+          )}
+          <button
+            disabled={index === topics.length - 1}
+            onClick={() => select(index + 1)}
+          >
+            التالي
+          </button>
+        </div>
+      </section>
+      <section>
+        {topics.map((topic, i) => (
+          <Row
+            key={topic.title}
+            icon={BookOpen}
+            title={topic.title}
+            end={i === index ? "●" : ""}
+            action={() => {
+              select(i);
+              window.scrollTo(0, 0);
+            }}
+          />
+        ))}
+      </section>
+    </>
+  );
+}
 export function Lifestyle() {
   const { go, tab, data, stamp, edit } = useApp();
   const items = [
@@ -86,43 +164,12 @@ export function Lifestyle() {
     "تثقيف",
   ];
   const view = tab || items[0]!;
-  const [topic, set] = useState(0);
+
   return (
     <>
       <Tabs items={items} value={view} set={(v) => go("نمط الحياة", v)} />
       {view === "تثقيف" ? (
-        <>
-          <section>
-            <small>دليل بين الوجبات · {topic + 1} / 9</small>
-            <h2>{topics[topic]}</h2>
-            <p>
-              مساحة لشرح هذا الموضوع بعد المراجعة الطبية. يمكنك استكشاف جميع
-              المواضيع في أي وقت.
-            </p>
-            <div className="between">
-              <button disabled={!topic} onClick={() => set(topic - 1)}>
-                السابق
-              </button>
-              <button disabled={topic === 8} onClick={() => set(topic + 1)}>
-                التالي
-              </button>
-            </div>
-          </section>
-          <section>
-            {topics.map((x, i) => (
-              <Row
-                key={x}
-                icon={BookOpen}
-                title={x}
-                end={i === topic ? "●" : ""}
-                action={() => {
-                  set(i);
-                  window.scrollTo(0, 0);
-                }}
-              />
-            ))}
-          </section>
-        </>
+        <Education />
       ) : view === items[0] ? (
         <>
           <TimerCard full />
@@ -200,21 +247,7 @@ export function Today({ full = false }: { full?: boolean }) {
   const today = day(new Date(now));
   const date = selectedDate && selectedDate < today ? selectedDate : today;
   const historical = date < today;
-  const slots = data.meds
-    .filter((m) => historical || m.state === "active")
-    .flatMap((m) =>
-      occurrencesOn(m, data.changes, date).map(
-        ({ time: t, instant: iso, dosage }) => {
-          const log = data.logs.find(
-            (x) =>
-              x.medicationId === m.id &&
-              x.scheduledAt.slice(0, 16) === iso.slice(0, 16),
-          );
-          return { m, t, iso, log, dose: log?.dosageSnapshot ?? dosage };
-        },
-      ),
-    )
-    .sort((a, b) => a.t.localeCompare(b.t));
+  const slots = doseSlots(data, date, historical);
   return (
     <section>
       <div className="between">

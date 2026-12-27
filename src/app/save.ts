@@ -208,8 +208,8 @@ export async function save(
         (endAt && Date.parse(endAt) > Date.now())
       )
         throw new StorageError("اختر وقتًا حتى اللحظة الحالية");
-      if (endAt && endAt <= startAt)
-        throw new StorageError("يجب أن تكون النهاية بعد البداية");
+      if (endAt && endAt < startAt)
+        throw new StorageError("يجب ألا تسبق النهاية وقت البداية");
       if (info.session)
         await db.update("fasting_sessions", info.session.id, {
           startAt,

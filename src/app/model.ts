@@ -13,7 +13,8 @@ import {
   type Data,
 } from "./data";
 import { LocalRecords } from "../db/database";
-import type { Settings } from "../db/models";
+import { defaultRules } from "./reminders";
+import type { Settings, ReminderRules } from "../db/models";
 import type { FormInfo } from "./forms";
 import {
   House,
@@ -78,6 +79,7 @@ const initial = {
   hidden: [] as string[],
   hide: false,
   remind: true,
+  rules: defaultRules as ReminderRules,
   backup: false,
   started: false,
 };
@@ -93,6 +95,7 @@ function fromSettings(s: Settings) {
     hidden: s.cards.filter((c) => !c.visible).map((c) => c.key),
     hide: s.privacy.hideValues,
     remind: s.reminders.enabled,
+    rules: s.reminders.rules ?? defaultRules,
     backup: s.backup.encrypted,
     started: s.onboardingComplete,
   };
@@ -117,7 +120,11 @@ async function writeSettings(p: typeof initial) {
           ...p.order.map((key) => ({ key, visible: !p.hidden.includes(key) })),
           ...(old?.cards.filter((c) => !defaults.includes(c.key)) ?? []),
         ],
-        reminders: { enabled: p.remind, times: old?.reminders.times ?? [] },
+        reminders: {
+          enabled: p.remind,
+          times: old?.reminders.times ?? [],
+          rules: p.rules,
+        },
         privacy: { hideValues: p.hide },
         backup: { encrypted: p.backup },
         onboardingComplete: p.started,
@@ -178,9 +185,11 @@ export function useModel() {
       else await writeSettings(next);
       fail(false);
       notify(Date.now());
+      return true;
     } catch {
       fail(true);
       if (!demo) await refresh().catch(() => {});
+      return false;
     }
   }
   function go(p: string, t = "") {
@@ -217,14 +226,21 @@ export function useModel() {
       );
   }, []);
   useEffect(() => {
-    if (demo) return;
-    const reload = () => {
-      if (document.visibilityState === "visible")
+    if (demo || state !== "التخزين المحلي جاهز") return;
+    const reload = (event: Event) => {
+      if (event instanceof PageTransitionEvent && !event.persisted) return;
+      if (document.visibilityState === "visible") {
+        status("تحديث السجلات المحلية…");
         void refresh().catch(() => status("تعذّر تحديث السجلات المحلية"));
+      }
     };
     document.addEventListener("visibilitychange", reload);
-    return () => document.removeEventListener("visibilitychange", reload);
-  }, []);
+    window.addEventListener("pageshow", reload);
+    return () => {
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("pageshow", reload);
+    };
+  }, [state]);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     function apply() {

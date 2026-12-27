@@ -4,7 +4,6 @@ import {
   Settings as Cog,
   ArrowRight,
   GlassWater,
-  Bell,
   SlidersHorizontal,
   Plus,
 } from "lucide-react";
@@ -31,14 +30,15 @@ import {
   Customize,
   Welcome,
 } from "./preferences";
+import { ReminderSettings, useReminders } from "./reminder-ui";
 import { Reports } from "./reports";
 import { Form, actions } from "./forms";
-import { Sheet, Glyph, Row, Empty } from "./ui";
+import { Sheet, Glyph, Row } from "./ui";
 import "../styles/main.css";
-function Dashboard() {
+function Dashboard({ reminders }: { reminders: React.ReactNode }) {
   const { prefs, update, go, edit, data, open } = useApp();
   const totals = daily(data.extra);
-  const reminders = data.extra.filter((x) => x.kind === "تذكير");
+
   const cards = [
     <Pressure />,
     <Pair />,
@@ -99,18 +99,7 @@ function Dashboard() {
       </button>
     </section>,
     <Timeline />,
-    prefs.remind && (
-      <section>
-        <h3>
-          <Glyph icon={Bell} tone="orange" />
-          التذكيرات
-        </h3>
-        {!reminders.length && <Empty>لا توجد تذكيرات مستحقة</Empty>}
-        {reminders.map((x) => (
-          <Row title={x.title} end={x.value} key={x.title} />
-        ))}
-      </section>
-    ),
+    prefs.remind && reminders,
     <section>
       <h3>ملخص نمط الحياة</h3>
       <Row
@@ -175,6 +164,7 @@ function Dashboard() {
 function Shell() {
   const { go, page, state, open, sheet, p, form, data, failed } = useApp();
   const { saved } = useApp();
+  const reminders = useReminders();
   const home = page === nav[0];
   const date = new Date().toLocaleDateString("ar-EG-u-nu-latn", {
     weekday: "long",
@@ -183,7 +173,8 @@ function Shell() {
     timeZone: zone,
   });
   const content: Record<string, React.ReactNode> = {
-    الرئيسية: <Dashboard />,
+    الرئيسية: <Dashboard reminders={reminders.dashboard} />,
+    "إدارة التذكيرات": <ReminderSettings />,
     الصحة: <Health />,
     "نمط الحياة": <Lifestyle />,
     الأدوية: <Medications />,
@@ -231,7 +222,11 @@ function Shell() {
                   className="round"
                   aria-label="رجوع"
                   onClick={() =>
-                    go(page === "تخصيص البطاقات" ? "الإعدادات" : "الرئيسية")
+                    go(
+                      ["تخصيص البطاقات", "إدارة التذكيرات"].includes(page)
+                        ? "الإعدادات"
+                        : "الرئيسية",
+                    )
                   }
                 >
                   <ArrowRight />
@@ -267,6 +262,7 @@ function Shell() {
           </div>
         )}
       </main>
+      {reminders.banner}
       <nav aria-label="التنقل الرئيسي">
         {nav.map((x, i) => {
           const I = icons[i]!;

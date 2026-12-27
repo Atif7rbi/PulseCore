@@ -863,3 +863,77 @@ dialog {
     gap: 3px;
   }
 }
+.meal-clock {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: start;
+  gap: 12px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+}
+.meal-clock bdi {
+  font:
+    600 20px Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.meal-clock > div:last-child {
+  flex: none;
+}
+.center:has(.dial) {
+  gap: 10px;
+}
+.center .dial {
+  margin-block: 7px;
+  width: min(208px, 100%);
+}
+.education p {
+  line-height: 1.9;
+}
+.education summary,
+.education a {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.education summary {
+  padding: 10px 0;
+}
+.education a {
+  display: block;
+  font-size: 14px;
+}
+.reminder-settings .between label {
+  flex: 1;
+}
+.reminder-settings .row {
+  padding-block: 4px;
+}
+.reminder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: fixed;
+  z-index: 4;
+  top: calc(10px + env(safe-area-inset-top));
+  inset-inline: 12px;
+  margin: auto;
+  max-width: 480px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  padding: 8px 12px;
+}
+.reminder-banner button:first-child {
+  flex: 1;
+  justify-content: start;
+  text-align: right;
+}
+.reminder-banner svg {
+  color: var(--accent);
+}

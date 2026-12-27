@@ -157,6 +157,7 @@ export function Settings() {
           on={p.remind}
           set={(remind) => update({ remind })}
         />
+        <Row title="إدارة التذكيرات" action={() => go("إدارة التذكيرات")} />
         <Toggle
           label="تفضيل نسخة احتياطية مشفّرة"
           on={p.backup}

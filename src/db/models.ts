@@ -22,6 +22,24 @@ const days = z
   .array(z.number().int().min(1).max(7))
   .min(1)
   .refine((a) => new Set(a).size === a.length);
+const reminderTimes = times.refine((list) => list.length <= 24);
+const dailyReminder = z.strictObject({
+  enabled: z.boolean(),
+  times: reminderTimes,
+});
+export const reminderRules = z.strictObject({
+  medication: z.boolean(),
+  injection: z.strictObject({
+    enabled: z.boolean(),
+    weekday: z.number().int().min(1).max(7),
+    time: z.iso.time({ precision: -1 }),
+  }),
+  pressure: dailyReminder,
+  weight: dailyReminder,
+  water: dailyReminder,
+  backup: dailyReminder,
+});
+export type ReminderRules = z.infer<typeof reminderRules>;
 const prescription = z.strictObject({
   dosage: text,
   schedule: z.discriminatedUnion("frequency", [
@@ -176,6 +194,7 @@ export const fields = {
     reminders: z.strictObject({
       enabled: z.boolean(),
       times: z.array(z.iso.time({ precision: -1 })),
+      rules: reminderRules.optional(),
     }),
     privacy: z.strictObject({ hideValues: z.boolean() }),
     backup: z.strictObject({ encrypted: z.boolean() }),
