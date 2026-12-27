@@ -1,0 +1,143 @@
+import { z } from "zod";
+export const dateOnly = z.iso.date();
+export const utc = z.iso
+  .datetime({ precision: 3 })
+  .refine(
+    (v) => Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v,
+  );
+export const riyadhDate = (instant: string) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Riyadh" }).format(
+    new Date(utc.parse(instant)),
+  );
+const text = z.string().trim().min(1);
+const positive = z.number().positive();
+const weightUnit = z.enum(["kg", "lb"]);
+const lengthUnit = z.enum(["cm", "in"]);
+const length = z.strictObject({ value: positive, unit: lengthUnit });
+const times = z
+  .array(z.iso.time({ precision: -1 }))
+  .min(1)
+  .refine((a) => new Set(a).size === a.length);
+const days = z
+  .array(z.number().int().min(1).max(7))
+  .min(1)
+  .refine((a) => new Set(a).size === a.length);
+const prescription = z.strictObject({
+  dosage: text,
+  schedule: z.discriminatedUnion("frequency", [
+    z.strictObject({ frequency: z.literal("daily"), times }),
+    z.strictObject({ frequency: z.literal("weekly"), days, times }),
+  ]),
+});
+export type Prescription = z.infer<typeof prescription>;
+export const fields = {
+  profile: z.strictObject({
+    name: text,
+    birthDate: dateOnly,
+    sex: z.enum(["male", "female"]),
+    height: length,
+    bloodType: z.enum([
+      "A+",
+      "A-",
+      "B+",
+      "B-",
+      "AB+",
+      "AB-",
+      "O+",
+      "O-",
+      "unknown",
+    ]),
+    photo: z
+      .instanceof(Blob)
+      .refine((b) => b.type.startsWith("image/"))
+      .optional(),
+    targetWeight: z.strictObject({ value: positive, unit: weightUnit }),
+    trackingStart: dateOnly,
+  }),
+  blood_pressure_records: z.strictObject({
+    systolic: positive,
+    diastolic: positive,
+    pressureUnit: z.literal("mmHg"),
+    pulse: positive,
+    oxygenPercent: positive.max(100).optional(),
+    arm: z.enum(["left", "right"]),
+    measuredAt: utc,
+    conditions: text.optional(),
+    notes: text.optional(),
+  }),
+  weight_records: z.strictObject({
+    weight: positive,
+    unit: weightUnit,
+    measuredAt: utc,
+    waist: length.optional(),
+  }),
+  medications: z.strictObject({
+    name: text,
+    prescription,
+    state: z.enum(["active", "archived"]),
+  }),
+  medication_logs: z
+    .strictObject({
+      medicationId: z.uuid(),
+      scheduledAt: utc,
+      takenAt: utc.optional(),
+      status: z.enum(["taken", "skipped", "missed"]),
+      dosageSnapshot: text,
+    })
+    .refine((r) => (r.status === "taken") === (r.takenAt !== undefined)),
+  medication_changes: z.strictObject({
+    medicationId: z.uuid(),
+    previous: prescription,
+    updated: prescription,
+    effectiveAt: utc,
+  }),
+  fasting_sessions: z
+    .strictObject({ startAt: utc, endAt: utc.optional() })
+    .refine((r) => !r.endAt || r.endAt >= r.startAt),
+  settings: z.strictObject({
+    appearance: z.enum(["system", "light", "dark"]),
+    timeFormat: z.enum(["12h", "24h"]),
+    weightUnit,
+    lengthUnit,
+    cards: z.array(z.strictObject({ key: text, visible: z.boolean() })),
+    reminders: z.strictObject({
+      enabled: z.boolean(),
+      times: z.array(z.iso.time({ precision: -1 })),
+    }),
+    privacy: z.strictObject({ hideValues: z.boolean() }),
+    backup: z.strictObject({ encrypted: z.boolean() }),
+    onboardingComplete: z.boolean(),
+  }),
+};
+export interface Metadata {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+}
+export interface Profile extends Metadata, z.infer<typeof fields.profile> {}
+export interface BloodPressure
+  extends Metadata, z.infer<typeof fields.blood_pressure_records> {}
+export interface Weight
+  extends Metadata, z.infer<typeof fields.weight_records> {}
+export interface Medication
+  extends Metadata, z.infer<typeof fields.medications> {}
+export interface MedicationLog
+  extends Metadata, z.infer<typeof fields.medication_logs> {}
+export interface MedicationChange
+  extends Metadata, z.infer<typeof fields.medication_changes> {}
+export interface FastingSession
+  extends Metadata, z.infer<typeof fields.fasting_sessions> {
+  activeKey?: "active";
+}
+export interface Settings extends Metadata, z.infer<typeof fields.settings> {}
+export interface RecordsByStore {
+  profile: Profile;
+  blood_pressure_records: BloodPressure;
+  weight_records: Weight;
+  medications: Medication;
+  medication_logs: MedicationLog;
+  medication_changes: MedicationChange;
+  fasting_sessions: FastingSession;
+  settings: Settings;
+}
