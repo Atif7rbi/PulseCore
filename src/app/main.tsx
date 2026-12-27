@@ -32,6 +32,7 @@ import {
 } from "./preferences";
 import { ReminderSettings, useReminders } from "./reminder-ui";
 import { Reports } from "./reports";
+import { UpdateNotice } from "./update-notice";
 import { Form, actions } from "./forms";
 import { Sheet, Glyph, Row } from "./ui";
 import "../styles/main.css";
@@ -212,6 +213,7 @@ function Shell() {
             </button>
           </div>
         </header>
+        <UpdateNotice />
         <div className="between pageTitle">
           {home ? (
             <div>

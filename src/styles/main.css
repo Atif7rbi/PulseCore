@@ -167,6 +167,16 @@ small,
   font-size: 14px;
   font-weight: 400;
 }
+.update-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.update-notice button {
+  flex: none;
+  padding-inline: 8px;
+}
 .badge {
   color: var(--muted);
   font-size: 12px;
