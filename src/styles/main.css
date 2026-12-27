@@ -833,6 +833,7 @@ dialog {
   max-width: 100%;
 }
 .sheet summary {
+  min-height: 44px;
   color: var(--accent);
   font-weight: 600;
   padding-block: 11px;
@@ -900,6 +901,7 @@ dialog {
   overflow-wrap: anywhere;
 }
 .education summary {
+  min-height: 44px;
   padding: 10px 0;
 }
 .education a {

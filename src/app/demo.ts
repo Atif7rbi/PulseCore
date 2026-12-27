@@ -1,5 +1,5 @@
 import type { Data } from "./data";
-import { day } from "./data";
+import { day, wall } from "./data";
 export function sample(): Data {
   const ago = (minutes: number) =>
     new Date(Date.now() - minutes * 60000).toISOString();
@@ -9,6 +9,7 @@ export function sample(): Data {
     updatedAt: ago(10),
   });
   const med = meta("med");
+  const doseDay = wall(new Date()) < "08:07" ? day(ago(1440)) : day();
   const schedule = { frequency: "daily" as const, times: ["08:00", "20:00"] };
   return {
     profile: {
@@ -63,10 +64,10 @@ export function sample(): Data {
       {
         ...meta("log"),
         medicationId: med.id,
-        scheduledAt: new Date(day() + "T08:00:00+03:00").toISOString(),
+        scheduledAt: new Date(doseDay + "T08:00:00+03:00").toISOString(),
         status: "taken",
         dosageSnapshot: "كبسولة واحدة",
-        takenAt: new Date(day() + "T08:07:00+03:00").toISOString(),
+        takenAt: new Date(doseDay + "T08:07:00+03:00").toISOString(),
       },
     ],
     changes: [
