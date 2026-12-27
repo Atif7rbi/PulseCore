@@ -125,7 +125,15 @@ export async function pdf(report: Report) {
     c.fillRect(0, 0, 1190, 1684);
     text("PulseCore", 65, 91, 32, true, "#006c56", true);
     text(report.type, 1125, 91, 34, true);
-    text("توقيت الرياض", 1125, 139, 24);
+    text(
+      "تاريخ إنشاء التقرير · " + report.generatedOn,
+      1125,
+      139,
+      23,
+      false,
+      "#40596a",
+    );
+    text("فترة التقرير · توقيت الرياض", 570, 139, 21, false, "#40596a");
     text(rangeTitle(report.range), 65, 139, 23, false, "#40596a", true);
     c.fillStyle = "#006c56";
     c.fillRect(65, 164, 1060, 3);
@@ -201,23 +209,34 @@ export async function pdf(report: Report) {
     heading(block.title);
     block.summary.forEach((item) => paragraph(item, true));
     for (const chart of block.charts) {
-      space(142);
+      space(172);
       text(chart.label, 1105, y + 32, 22, true);
       const low = Math.min(...chart.values),
         high = Math.max(...chart.values);
       c.strokeStyle = "#006c56";
       c.lineWidth = 3;
+      const pointX = (i: number) => 80 + (i * 720) / (chart.values.length - 1);
       c.beginPath();
       chart.values.forEach((value, i) =>
-        c.lineTo(
-          80 + (i * 720) / (chart.values.length - 1),
-          y + 103 - ((value - low) * 77) / (high - low || 1),
-        ),
+        c.lineTo(pointX(i), y + 103 - ((value - low) * 77) / (high - low || 1)),
       );
       c.stroke();
       text(String(high), 905, y + 35, 19, false, "#506778");
       text(String(low), 905, y + 107, 19, false, "#506778");
-      y += 138;
+      const ticks = Math.min(5, chart.labels.length);
+      const dates = new Set<string>();
+      for (let i = 0; i < ticks; i++) {
+        const index = Math.round((i * (chart.labels.length - 1)) / (ticks - 1));
+        const date = chart.labels[index]!.slice(0, 10);
+        if (dates.has(date)) continue;
+        dates.add(date);
+        const x = pointX(index);
+        const left = Math.max(65, Math.min(x - 55, 745));
+        c.fillStyle = "#506778";
+        c.fillRect(x, y + 111, 2, 8);
+        text(date, left, y + 143, 19, false, "#40596a", true);
+      }
+      y += 168;
     }
     for (const [label, part] of [
       ["الفترة المحددة", block],

@@ -79,12 +79,13 @@ export function Reports() {
     message("");
     setBusy(true);
     try {
-      const name = "PulseCore-" + today;
+      const generated = { ...report, generatedOn: day() };
+      const name = "PulseCore-" + generated.generatedOn;
       if (action === "PDF") {
         const { pdf } = await import("./pdf");
-        download(await pdf(report), name + ".pdf");
+        download(await pdf(generated), name + ".pdf");
       } else {
-        const content = markdown(report);
+        const content = markdown(generated);
         if (action === "copy") {
           await navigator.clipboard.writeText(content);
           message("نُسخ الملخص إلى الحافظة");

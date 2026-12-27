@@ -73,15 +73,37 @@ test("offline Arabic PDF and Markdown from actual synthetic records", async ({
   await expect(p.locator(".report")).toContainText("شاي");
   await expect(p.locator(".report")).not.toContainText("هوية اختبار");
   await expect(p.locator(".report .chart")).toHaveCount(1);
+  await p.clock.setFixedTime(new Date("2026-04-09T12:00:00Z"));
   const md = await file(p, "Markdown");
+  expect(md.toString()).toContain("تاريخ إنشاء التقرير · 2026-04-09");
+  expect(md.toString()).toContain("فترة التقرير · 2026-03-31 – 2026-04-06");
   expect(md.toString()).toContain("2026-04-06 | أخرى · فحص تجريبي · سلبي");
   expect(md.toString()).not.toMatch(/هوية اختبار|undefined/);
+  await p.evaluate(() => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const draw = proto.fillText;
+    const labels: string[] = [];
+    document.body.dataset.labels = "[]";
+    proto.fillText = function (value, x, y, maxWidth) {
+      labels.push(value);
+      document.body.dataset.labels = JSON.stringify(labels);
+      draw.call(this, value, x, y, maxWidth);
+    };
+  });
   const pdf = await file(p, "PDF");
+  const labels = JSON.parse(
+    (await p.locator("body").getAttribute("data-labels"))!,
+  );
+  expect(labels).toContain("2026-04-04");
+  expect(labels).toContain("2026-04-06");
+  expect(labels.join("").replace(/[\u2066\u2069]/g, "")).toContain(
+    "تاريخ إنشاء التقرير · 2026-04-09",
+  );
   expect(pdf.subarray(0, 8).toString()).toEqual("%PDF-1.4");
   expect(pdf.length).toBeGreaterThan(10000);
   if (process.env.PC_SAMPLES && test.info().project.name === "chromium") {
-    await writeFile("review/PC-02B/sample.pdf", pdf);
-    await writeFile("review/PC-02B/sample.md", md);
+    await writeFile("review/PC-02B/final/sample.pdf", pdf);
+    await writeFile("review/PC-02B/final/sample.md", md);
   }
   await p.getByRole("switch", { name: "إزالة بيانات الهوية" }).click();
   await expect(p.locator(".report")).toContainText("هوية اختبار");
@@ -220,7 +242,7 @@ test("multi-page PDF, custom comparisons and share API payload", async ({
   const pdf = await file(p, "PDF");
   expect(pdf.toString("latin1")).toMatch(/\/Count [2-9]/);
   if (process.env.PC_SAMPLES && test.info().project.name === "chromium")
-    await writeFile("review/PC-02B/multipage.pdf", pdf);
+    await writeFile("review/PC-02B/final/multipage.pdf", pdf);
 });
 
 test("plain backup restores an actual local photo and settings after replacement", async ({
@@ -252,13 +274,11 @@ test("plain backup restores an actual local photo and settings after replacement
   await expect(p.locator("img.avatar")).toHaveCount(0);
   await click(p, "الإعدادات");
   await click(p, "استعادة نسخة");
-  await p
-    .locator('dialog input[type="file"]')
-    .setInputFiles({
-      name: "copy.json",
-      mimeType: "application/json",
-      buffer: plain,
-    });
+  await p.locator('dialog input[type="file"]').setInputFiles({
+    name: "copy.json",
+    mimeType: "application/json",
+    buffer: plain,
+  });
   await click(p, "فحص النسخة");
   await expect(p.locator("dialog")).toContainText("الملف الشخصي · 1");
   await click(p, "تأكيد استبدال البيانات");
@@ -267,4 +287,46 @@ test("plain backup restores an actual local photo and settings after replacement
   await expect(p.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(p.locator("img.avatar").first()).toBeVisible();
   await expect(p.locator("h2")).toContainText("ملف تجريبي");
+});
+
+test("V1 preview warns before replacing the six newer stores and cancel preserves current data", async ({
+  page: p,
+}) => {
+  await open(p);
+  await click(p, "تسجيل الماء");
+  await click(p, "250 مل");
+  await save(p);
+  await click(p, "الإعدادات");
+  await click(p, "استعادة نسخة");
+  const stores = Object.fromEntries(
+    [
+      "profile",
+      "settings",
+      "blood_pressure_records",
+      "weight_records",
+      "medications",
+      "medication_logs",
+      "medication_changes",
+      "fasting_sessions",
+    ].map((name) => [name, []]),
+  );
+  const file = JSON.stringify({
+    database: "PulseCoreDB",
+    version: 1,
+    exportedAt: "2026-04-02T12:00:00.000Z",
+    stores,
+  });
+  await p
+    .locator('dialog input[type="file"]')
+    .setInputFiles({
+      name: "legacy.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(file),
+    });
+  await click(p, "فحص النسخة");
+  await expect(p.locator("dialog")).toContainText("تُفرّغ المتاجر الستة الأحدث");
+  await expect(button(p, "تأكيد استبدال البيانات")).toBeVisible();
+  await click(p, "إلغاء");
+  await click(p, "الرئيسية");
+  await expect(p.getByText("250 مل اليوم")).toBeVisible();
 });

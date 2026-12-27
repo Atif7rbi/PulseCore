@@ -393,7 +393,7 @@ export function buildReport(data: Data, options: Options) {
       }
       return { ...current, summary, prior };
     });
-  return { type, range, previous, identity, blocks };
+  return { type, range, previous, identity, blocks, generatedOn: day() };
 }
 export const warning =
   "قد تتضمن الملاحظات والنصوص الحرة معلومات تعريفية. راجعها قبل المشاركة.";
@@ -402,7 +402,8 @@ const safe = (text: string) =>
 export function markdown(report: Report) {
   const lines = [
     "# PulseCore · " + report.type,
-    rangeTitle(report.range) + " · توقيت الرياض",
+    "تاريخ إنشاء التقرير · " + report.generatedOn,
+    "فترة التقرير · " + rangeTitle(report.range) + " · توقيت الرياض",
     warning,
   ];
   if (report.identity) lines.push(safe(report.identity));

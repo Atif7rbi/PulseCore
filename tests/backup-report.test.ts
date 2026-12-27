@@ -255,3 +255,34 @@ test("Riyadh dates, units, changes, BMI, selected sections and identity exclusio
     end: "2026-02-22",
   });
 });
+
+test("creation date uses Riyadh midnight independently of a historical period", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-04-08T21:00:00.000Z"));
+    const report = buildReport(
+      {
+        bp: [],
+        weights: [],
+        meds: [],
+        logs: [],
+        changes: [],
+        fasts: [],
+        extra: [],
+      },
+      {
+        type: "تقرير",
+        selection: sections,
+        range: { start: "2026-02-01", end: "2026-02-28" },
+        anonymous: true,
+      },
+    );
+    expect(report.generatedOn).toBe("2026-04-09");
+    expect(markdown(report).split("\n").slice(1, 3)).toEqual([
+      "تاريخ إنشاء التقرير · 2026-04-09",
+      "فترة التقرير · 2026-02-01 – 2026-02-28 · توقيت الرياض",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
