@@ -33,3 +33,5 @@ photos/
 *.png
 !public/icons/pulse-*.png
 .DS_Store
+
+/review/PC-01A-R1/

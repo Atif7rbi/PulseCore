@@ -31,29 +31,31 @@ const prescription = z.strictObject({
 });
 export type Prescription = z.infer<typeof prescription>;
 export const fields = {
-  profile: z.strictObject({
-    name: text,
-    birthDate: dateOnly,
-    sex: z.enum(["male", "female"]),
-    height: length,
-    bloodType: z.enum([
-      "A+",
-      "A-",
-      "B+",
-      "B-",
-      "AB+",
-      "AB-",
-      "O+",
-      "O-",
-      "unknown",
-    ]),
-    photo: z
-      .instanceof(Blob)
-      .refine((b) => b.type.startsWith("image/"))
-      .optional(),
-    targetWeight: z.strictObject({ value: positive, unit: weightUnit }),
-    trackingStart: dateOnly,
-  }),
+  profile: z
+    .strictObject({
+      name: text,
+      birthDate: dateOnly,
+      sex: z.enum(["male", "female"]),
+      height: length,
+      bloodType: z.enum([
+        "A+",
+        "A-",
+        "B+",
+        "B-",
+        "AB+",
+        "AB-",
+        "O+",
+        "O-",
+        "unknown",
+      ]),
+      photo: z
+        .instanceof(Blob)
+        .refine((b) => b.type.startsWith("image/"))
+        .optional(),
+      targetWeight: z.strictObject({ value: positive, unit: weightUnit }),
+      trackingStart: dateOnly,
+    })
+    .partial(),
   blood_pressure_records: z.strictObject({
     systolic: positive,
     diastolic: positive,
@@ -121,7 +123,9 @@ export interface BloodPressure
 export interface Weight
   extends Metadata, z.infer<typeof fields.weight_records> {}
 export interface Medication
-  extends Metadata, z.infer<typeof fields.medications> {}
+  extends Metadata, z.infer<typeof fields.medications> {
+  archivedAt?: string;
+}
 export interface MedicationLog
   extends Metadata, z.infer<typeof fields.medication_logs> {}
 export interface MedicationChange

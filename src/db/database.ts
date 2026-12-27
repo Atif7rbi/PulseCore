@@ -1,6 +1,8 @@
 import Dexie from "dexie";
 import {
   fields,
+  utc,
+  riyadhDate,
   type RecordsByStore as Rows,
   type Prescription,
 } from "./models";
@@ -22,6 +24,24 @@ export const schemaV1 = {
 } satisfies Record<Store, string>;
 const now = () => new Date().toISOString();
 export class StorageError extends Error {}
+function occurrenceMinute(value: string) {
+  return utc.parse(value).slice(0, 16) + ":00.000Z";
+}
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Riyadh",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+function checkSchedule({ schedule }: Prescription, instant: string) {
+  const time = clock.format(new Date(instant));
+  const day = new Date(riyadhDate(instant)).getUTCDay() || 7;
+  if (
+    !schedule.times.includes(time) ||
+    (schedule.frequency === "weekly" && !schedule.days.includes(day))
+  )
+    throw new StorageError("Occurrence outside prescription schedule");
+}
 export class LocalRecords {
   private db: Dexie;
   constructor(name = "PulseCoreDB") {
@@ -71,6 +91,16 @@ export class LocalRecords {
       throw new StorageError("Cannot read " + key, { cause });
     }
   }
+  // Resolve legacy UUIDs without choosing between conflicting records.
+  async current<K extends "profile" | "settings">(key: K) {
+    const rows = await this.table(key)
+      .filter((row) => !row.deletedAt)
+      .limit(2)
+      .toArray();
+    if (rows.length > 1)
+      throw new StorageError("Multiple active records require review: " + key);
+    return rows[0];
+  }
   private async require<K extends Store>(key: K, id: string) {
     const row = await this.get(key, id);
     if (!row) throw new StorageError("Missing record in " + key);
@@ -80,7 +110,14 @@ export class LocalRecords {
     const data = fields[key].parse(input);
     const stamp = now();
     return {
-      ...data,
+      // Undefined form values are omissions, never instructions to erase.
+      ...(key === "profile" ? old : {}),
+      ...Object.fromEntries(
+        Object.entries(data).filter(([, value]) => value !== undefined),
+      ),
+      ...(key === "medications" && "state" in data && data.state === "archived"
+        ? { archivedAt: stamp }
+        : {}),
       ...(key === "fasting_sessions" && !("endAt" in data && data.endAt)
         ? { activeKey: "active" }
         : {}),
@@ -95,10 +132,19 @@ export class LocalRecords {
     return row;
   }
   create<K extends Editable | "medications">(key: K, input: Input<K>) {
-    return this.atomic(() => this.insert(key, input));
+    return this.atomic(async () => {
+      // IndexedDB serializes read/write transactions across connections.
+      if (
+        (key === "profile" || key === "settings") &&
+        (await this.current(key))
+      )
+        throw new StorageError("Active record already exists: " + key);
+      return this.insert(key, input);
+    });
   }
   update<K extends Editable>(key: K, id: string, input: Input<K>) {
     return this.atomic(async () => {
+      if (key === "profile" || key === "settings") await this.current(key);
       const row = this.make(key, input, await this.require(key, id));
       await this.table(key).put(row);
       return row;
@@ -115,10 +161,13 @@ export class LocalRecords {
   archive(id: string) {
     return this.atomic(async () => {
       const med = await this.require("medications", id);
+      if (med.state === "archived") return;
+      const archivedAt = now();
       await this.table("medications").put({
         ...med,
         state: "archived",
-        updatedAt: now(),
+        archivedAt,
+        updatedAt: archivedAt,
       });
     });
   }
@@ -129,6 +178,8 @@ export class LocalRecords {
   ) {
     return this.atomic(async () => {
       const med = await this.require("medications", medicationId);
+      if (med.state === "archived")
+        throw new StorageError("Medication archived");
       const changes = await this.table("medication_changes")
         .where("medicationId")
         .equals(medicationId)
@@ -152,16 +203,33 @@ export class LocalRecords {
   logDose(input: Omit<Input<"medication_logs">, "dosageSnapshot">) {
     return this.atomic(async () => {
       const med = await this.require("medications", input.medicationId);
+      const scheduledAt = occurrenceMinute(input.scheduledAt);
+      // Older archived rows have only an update timestamp.
+      if (
+        med.state === "archived" &&
+        scheduledAt >= (med.archivedAt ?? med.updatedAt)
+      )
+        throw new StorageError("Occurrence at or after archival");
       // A late entry uses the prescription at the scheduled occurrence.
       const next = (
         await this.table("medication_changes")
           .where("medicationId")
           .equals(med.id)
           .sortBy("effectiveAt")
-      ).find((change) => change.effectiveAt > input.scheduledAt);
+      ).find((change) => change.effectiveAt > scheduledAt);
+      const prescription = next?.previous ?? med.prescription;
+      checkSchedule(prescription, scheduledAt);
+      // The original unique index may contain non-zero seconds from v1.
+      const end = scheduledAt.slice(0, 16) + ":59.999Z";
+      const existing = await this.table("medication_logs")
+        .where("[medicationId+scheduledAt]")
+        .between([med.id, scheduledAt], [med.id, end], true, true)
+        .first();
+      if (existing) throw new StorageError("Duplicate scheduled dose");
       return this.insert("medication_logs", {
         ...input,
-        dosageSnapshot: (next?.previous ?? med.prescription).dosage,
+        scheduledAt,
+        dosageSnapshot: prescription.dosage,
       });
     });
   }

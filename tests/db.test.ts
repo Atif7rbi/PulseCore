@@ -14,7 +14,7 @@ const later = "2024-03-01T05:30:00.000Z";
 const weight = { weight: 120, unit: "lb", measuredAt: t } as const;
 const prescription = {
   dosage: "A",
-  schedule: { frequency: "daily" as const, times: ["09:00", "17:00"] },
+  schedule: { frequency: "daily" as const, times: ["00:00", "17:00"] },
 };
 const med = () =>
   db.create("medications", { name: "Test", state: "active", prescription });
