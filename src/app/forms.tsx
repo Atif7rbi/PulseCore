@@ -1,7 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { day, wall, elapsed, type Data } from "./data";
 import { Tabs, Toggle } from "./ui";
-import type { BloodPressure, Weight } from "../db/models";
+import { demo } from "./data";
+import { useApp } from "./model";
+import { save, remove, weekdays } from "./save";
+import { StorageError } from "../db/database";
+import type {
+  BloodPressure,
+  Weight,
+  Medication,
+  MedicationLog,
+  FastingSession,
+} from "../db/models";
 export const actions = [
   "الضغط",
   "الوزن",
@@ -12,6 +22,10 @@ export const actions = [
 ];
 export type FormInfo = {
   kind: string;
+  session?: FastingSession;
+  med?: Medication;
+  slot?: { medicationId: string; scheduledAt: string };
+  log?: MedicationLog;
   record?: BloodPressure | Weight;
   details?: string;
   initial?: string;
@@ -27,12 +41,54 @@ export function Form({
 }) {
   const { kind: k, record: r } = info;
   const p = data.profile;
+  const { refresh, prefs, update, go } = useApp();
+  const [busy, setBusy] = useState(false),
+    [confirm, setConfirm] = useState(false);
+  const preview =
+    demo ||
+    !["الضغط", "الوزن", "الملف", "الدواء", "تناول", "الصيام"].includes(k);
+  const schedule = info.med?.prescription.schedule;
+  const deleting = info.med ? "أرشفة الدواء" : "حذف السجل";
+  const canRemove = !!(
+    r ||
+    info.log ||
+    info.session ||
+    info.med ||
+    (k === "الملف" && p)
+  );
+  async function commit(fd: FormData) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (confirm) await remove(info, p?.id);
+      else await save(info, fd);
+      if (k === "الملف" && !prefs.started) await update({ started: true });
+      await refresh();
+      if (info.med && confirm) go("الأدوية", "الأرشيف");
+      else finish();
+    } catch (e) {
+      const message = e instanceof StorageError ? e.message : "";
+      error(
+        message.includes("Duplicate")
+          ? "هذا الموعد مسجّل أو توجد جلسة نشطة"
+          : message.includes("chronological") ||
+              message.includes("before prescription")
+            ? "راجع تاريخ سريان الوصفة"
+            : message && /^[؀-ۿ]/.test(message)
+              ? message
+              : "تعذّر الحفظ. تحقّق من القيم والمساحة المتاحة.",
+      );
+      setBusy(false);
+    }
+  }
   const starting = k === "الصيام" && info.details === "بدء جلسة";
   const bp = r && "systolic" in r ? r : undefined,
     w = r && "weight" in r ? r : undefined;
   const [dose, setDose] = useState(info.initial ?? "تم التناول");
-  const [freq, setFreq] = useState("يومي"),
-    [times, setTimes] = useState(1),
+  const [freq, setFreq] = useState(
+      schedule?.frequency === "weekly" ? "أسبوعي" : "يومي",
+    ),
+    [times, setTimes] = useState(schedule?.times.length ?? 1),
     [unknown, setUnknown] = useState(false),
     [err, error] = useState(""),
     [review, show] = useState<[string, string][]>(),
@@ -52,12 +108,20 @@ export function Form({
       {optional ? " (اختياري)" : ""}
       <input
         name={label}
+        readOnly={label === "اسم الدواء" && !!info.med}
         type={type}
         dir={type === "text" ? "auto" : "ltr"}
         defaultValue={value}
         required={!optional}
+        onInput={(e) => e.currentTarget.setCustomValidity("")}
         pattern={type === "text" ? ".*\\S.*" : undefined}
-        inputMode={type === "number" ? "decimal" : undefined}
+        inputMode={
+          type === "number"
+            ? ["الانقباضي", "الانبساطي", "النبض"].includes(label)
+              ? "numeric"
+              : "decimal"
+            : undefined
+        }
         min={type === "number" ? 0.01 : undefined}
         step={type === "number" ? "any" : undefined}
         max={max}
@@ -82,7 +146,14 @@ export function Form({
       <select name={label} required={!optional} defaultValue={value ?? ""}>
         <option value="">اختر</option>
         {options.map((x) => (
-          <option key={x}>{x}</option>
+          <option key={x} value={x}>
+            {(
+              { kg: "كيلوغرام", lb: "رطل", cm: "سم", in: "بوصة" } as Record<
+                string,
+                string
+              >
+            )[x] ?? x}
+          </option>
         ))}
       </select>
     </label>
@@ -127,11 +198,11 @@ export function Form({
       <>
         <div className="pair">
           {num("الوزن", w?.weight)}
-          {select("وحدة الوزن", ["kg", "lb"], w?.unit ?? "kg")}
+          {select("وحدة الوزن", ["kg", "lb"], w?.unit ?? prefs.unit)}
         </div>
         <div className="pair">
           {num("محيط الخصر", w?.waist?.value, "", true)}
-          {select("وحدة الطول", ["cm", "in"], w?.waist?.unit ?? "cm")}
+          {select("وحدة الطول", ["cm", "in"], w?.waist?.unit ?? prefs.length)}
         </div>
       </>
     ),
@@ -170,14 +241,16 @@ export function Form({
     ),
     النوم: (
       <>
-        {when("النوم", info.initial)}
+        {when("النوم", k === "النوم" ? info.initial : undefined)}
         {when("الاستيقاظ")}
       </>
     ),
     الصيام: (
       <>
-        {when("البداية", info.initial)}
-        {!starting && when("النهاية")}
+        {when("البداية", info.session?.startAt)}
+        {!starting &&
+          (info.details === "إنهاء الجلسة" || info.session?.endAt) &&
+          when("النهاية", info.session?.endAt)}
       </>
     ),
     حقنة: (
@@ -196,7 +269,7 @@ export function Form({
     الدواء: (
       <>
         {field("اسم الدواء", "text", info.initial)}
-        {field("الجرعة الموصوفة")}
+        {field("الجرعة الموصوفة", "text", info.med?.prescription.dosage)}
         <Tabs items={["يومي", "أسبوعي"]} value={freq} set={setFreq} />
         <input type="hidden" name="التكرار" value={freq} />
         {freq === "أسبوعي" && (
@@ -211,14 +284,24 @@ export function Form({
               "الأحد",
             ].map((x) => (
               <label key={x}>
-                <input type="checkbox" value={x} name="اليوم" />
+                <input
+                  type="checkbox"
+                  value={x}
+                  name="اليوم"
+                  defaultChecked={
+                    schedule?.frequency === "weekly" &&
+                    schedule.days.includes(weekdays.indexOf(x) + 1)
+                  }
+                />
                 {x}
               </label>
             ))}
           </div>
         )}
         {Array.from({ length: times }, (_, i) => (
-          <div key={i}>{field("موعد " + (i + 1), "time")}</div>
+          <div key={i}>
+            {field("موعد " + (i + 1), "time", schedule?.times[i])}
+          </div>
         ))}
         <div className="between">
           <button type="button" onClick={() => setTimes(times + 1)}>
@@ -240,7 +323,7 @@ export function Form({
           set={setDose}
         />
         <input type="hidden" name="حالة الجرعة" value={dose} />
-        {dose === "تم التناول" && when("التناول")}
+        {dose === "تم التناول" && when("التناول", info.log?.takenAt)}
       </>
     ),
     الملف: (
@@ -249,6 +332,7 @@ export function Form({
           الصورة الشخصية
           <input
             type="file"
+            name="الصورة الشخصية"
             accept="image/*"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -284,26 +368,45 @@ export function Form({
           )}
           {select(
             "فصيلة الدم",
-            ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "unknown"],
-            p?.bloodType,
+            ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "غير معروف"],
+            p?.bloodType === "unknown" ? "غير معروف" : p?.bloodType,
             true,
           )}
         </div>
-        {num("الطول", p?.height?.value, p?.height?.unit ?? "cm", true)}
-        {num(
-          "الوزن المستهدف",
-          p?.targetWeight?.value,
-          p?.targetWeight?.unit ?? "kg",
-          true,
-        )}
+        <div className="pair">
+          {num("الطول", p?.height?.value, "", true)}
+          {select("وحدة الطول", ["cm", "in"], p?.height?.unit ?? prefs.length)}
+        </div>
+        <div className="pair">
+          {num("الوزن المستهدف", p?.targetWeight?.value, "", true)}
+          {select(
+            "وحدة الوزن",
+            ["kg", "lb"],
+            p?.targetWeight?.unit ?? prefs.unit,
+          )}
+        </div>
         {field("بداية المتابعة", "date", p?.trackingStart, true)}
       </>
     ),
   };
   return (
     <form
+      onInvalid={(event) => {
+        const input = event.target as HTMLInputElement;
+        const message = input.validity.valueMissing
+          ? "أكمل الحقول المطلوبة"
+          : input.validity.rangeOverflow
+            ? "القيمة تتجاوز الحد المسموح"
+            : "تحقّق من صيغة القيمة والحدود المسموحة";
+        if (input instanceof HTMLInputElement) input.setCustomValidity(message);
+        error(message);
+      }}
       onSubmit={(e) => {
         e.preventDefault();
+        if (confirm) {
+          void commit(new FormData(e.currentTarget));
+          return;
+        }
         if (review) {
           finish();
           return;
@@ -319,7 +422,7 @@ export function Form({
           .map(([, v]) => v);
         if (new Set(slots).size !== slots.length)
           return error("المواعيد متكررة");
-        if (!starting && (k === "الصيام" || k === "النوم")) {
+        if (fd.has("وقت النهاية") || k === "النوم") {
           const ms = (x: string) =>
             Date.parse(
               fd.get("تاريخ " + x) + "T" + fd.get("وقت " + x) + "+03:00",
@@ -327,23 +430,37 @@ export function Form({
           const diff =
             ms(k === "الصيام" ? "النهاية" : "الاستيقاظ") -
             ms(k === "الصيام" ? "البداية" : "النوم");
-          if (diff <= 0) return error("يجب أن تكون النهاية بعد البداية");
+          if (diff <= 0 && (preview || diff < 0))
+            return error("يجب أن تكون النهاية بعد البداية");
           entries.push(["المدة", elapsed(diff / 1000)]);
         }
         if (unknown) entries.push(["الجرعة الفعلية", "غير مؤكدة"]);
         error("");
+        if (!preview) {
+          void commit(fd);
+          return;
+        }
         show(entries);
         e.currentTarget.closest("dialog")?.scrollTo(0, 0);
       }}
     >
-      <p className="notice">معاينة فقط · لن تُحفظ هذه البيانات</p>
+      {preview && <p className="notice">معاينة فقط · لن تُحفظ هذه البيانات</p>}
+      {confirm && (
+        <p className="notice">
+          {info.med
+            ? "ستُوقف المواعيد المقبلة مع الاحتفاظ بسجل الجرعات."
+            : "سيُستبعد هذا السجل من العرض والحسابات."}
+        </p>
+      )}
       {info.details && <h3>{info.details}</h3>}
-      <div hidden={!!review}>
+      <div hidden={!!review || confirm}>
         <div className="stack">
           {sections[k]}
           {!["الملف", "الصيام", "النوم", "تناول"].includes(k) &&
             when(k === "الدواء" ? "بدء الوصفة" : "التسجيل", r?.measuredAt)}
-          {!["الملف", "الماء"].includes(k) && notes}
+          {["الضغط", "وجبة", "التحاليل", "حقنة", "النشاط", "النوم"].includes(
+            k,
+          ) && notes}
         </div>
       </div>
       {err && <p role="alert">{err}</p>}
@@ -363,8 +480,41 @@ export function Form({
           </button>
         </>
       )}
-      <button className="primary">
-        {review ? "إغلاق دون حفظ" : "مراجعة البيانات"}
+      {confirm && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setConfirm(false);
+            error("");
+          }}
+        >
+          إلغاء
+        </button>
+      )}
+      {!preview && canRemove && !confirm && (
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            setConfirm(true);
+            error("");
+          }}
+        >
+          {" "}
+          {deleting}
+        </button>
+      )}
+      <button className="primary save" disabled={busy} formNoValidate={confirm}>
+        {busy
+          ? "جارٍ الحفظ…"
+          : confirm
+            ? "تأكيد " + deleting
+            : review
+              ? "إغلاق دون حفظ"
+              : preview
+                ? "مراجعة البيانات"
+                : "حفظ"}
       </button>
     </form>
   );

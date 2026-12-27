@@ -12,6 +12,8 @@ import {
   number,
   type Data,
 } from "./data";
+import { LocalRecords } from "../db/database";
+import type { Settings } from "../db/models";
 import type { FormInfo } from "./forms";
 import {
   House,
@@ -79,6 +81,53 @@ const initial = {
   started: false,
 };
 const key = demo ? "pulse.preview" : "pulse.preferences";
+function fromSettings(s: Settings) {
+  const order = s.cards.map((c) => c.key).filter((x) => defaults.includes(x));
+  return {
+    theme: { dark: "ليلي", light: "نهاري", system: "تلقائي" }[s.appearance],
+    hour: s.timeFormat === "12h" ? "12 ساعة" : "24 ساعة",
+    unit: s.weightUnit,
+    length: s.lengthUnit,
+    order: [...new Set([...order, ...defaults])],
+    hidden: s.cards.filter((c) => !c.visible).map((c) => c.key),
+    hide: s.privacy.hideValues,
+    remind: s.reminders.enabled,
+    backup: s.backup.encrypted,
+    started: s.onboardingComplete,
+  };
+}
+async function writeSettings(p: typeof initial) {
+  const db = new LocalRecords();
+  await db.open();
+  try {
+    await db.atomic(async () => {
+      const old = await db.current("settings");
+      const values: Omit<Settings, "id" | "createdAt" | "updatedAt"> = {
+        appearance:
+          p.theme === "ليلي"
+            ? "dark"
+            : p.theme === "نهاري"
+              ? "light"
+              : "system",
+        timeFormat: p.hour === "12 ساعة" ? "12h" : "24h",
+        weightUnit: p.unit === "lb" ? "lb" : "kg",
+        lengthUnit: p.length === "in" ? "in" : "cm",
+        cards: [
+          ...p.order.map((key) => ({ key, visible: !p.hidden.includes(key) })),
+          ...(old?.cards.filter((c) => !defaults.includes(c.key)) ?? []),
+        ],
+        reminders: { enabled: p.remind, times: old?.reminders.times ?? [] },
+        privacy: { hideValues: p.hide },
+        backup: { encrypted: p.backup },
+        onboardingComplete: p.started,
+      };
+      if (old) await db.update("settings", old.id, values);
+      else await db.create("settings", values);
+    });
+  } finally {
+    db.close();
+  }
+}
 function read() {
   try {
     return {
@@ -104,15 +153,23 @@ export function useModel() {
     const t = setTimeout(() => notify(0), 1500);
     return () => clearTimeout(t);
   }, [saved]);
-  function update(change: Partial<typeof initial>) {
+  async function refresh() {
+    const d = await load();
+    setData(d);
+    if (d.settings) setPrefs(fromSettings(d.settings));
+    status(demo ? "بيانات تجريبية" : "التخزين المحلي جاهز");
+  }
+  async function update(change: Partial<typeof initial>) {
     const next = { ...prefs, ...change };
     setPrefs(next);
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      if (demo) localStorage.setItem(key, JSON.stringify(next));
+      else await writeSettings(next);
       fail(false);
       notify(Date.now());
     } catch {
       fail(true);
+      if (!demo) await refresh().catch(() => {});
     }
   }
   function go(p: string, t = "") {
@@ -133,13 +190,25 @@ export function useModel() {
   }
   useEffect(() => {
     load()
-      .then((d) => {
+      .then(async (d) => {
+        if (!demo && !d.settings && localStorage.getItem(key))
+          await writeSettings(read());
         setData(d);
+        if (d.settings) setPrefs(fromSettings(d.settings));
         status(demo ? "بيانات تجريبية" : "التخزين المحلي جاهز");
       })
       .catch(() =>
         status("تعذّر فتح السجلات المحلية. راجع التخزين أو تعارض السجلات."),
       );
+  }, []);
+  useEffect(() => {
+    if (demo) return;
+    const reload = () => {
+      if (document.visibilityState === "visible")
+        void refresh().catch(() => status("تعذّر تحديث السجلات المحلية"));
+    };
+    document.addEventListener("visibilitychange", reload);
+    return () => document.removeEventListener("visibilitychange", reload);
   }, []);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
@@ -172,17 +241,21 @@ export function useModel() {
       : undefined,
     target = p?.targetWeight ? kg(p.targetWeight) : undefined;
   const progress =
-    base && current && target && kilos(base) !== target
-      ? Math.max(
-          0,
-          Math.min(
-            100,
-            Math.round(
-              (100 * (current - kilos(base))) / (target - kilos(base)),
+    base && current && target && kilos(base) === target
+      ? current === target
+        ? 100
+        : 0
+      : base && current && target && kilos(base) !== target
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Math.round(
+                (100 * (current - kilos(base))) / (target - kilos(base)),
+              ),
             ),
-          ),
-        )
-      : undefined;
+          )
+        : undefined;
   const bmi =
     p?.height && current
       ? number(
@@ -195,6 +268,7 @@ export function useModel() {
     (day(t) === day() ? "اليوم" : date(t)) + " · " + time(wall(t));
   return {
     prefs,
+    refresh,
     update,
     data,
     state,

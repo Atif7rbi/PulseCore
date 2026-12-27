@@ -6,7 +6,7 @@ async function shot(p: Page, name: string) {
   if (process.env.PC_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready.then(() => true));
     await p.screenshot({
-      path: "review/PC-01B/screenshots/" + name + ".png",
+      path: "review/PC-01C/screenshots/" + name + ".png",
       animations: "disabled",
     });
   }
@@ -101,6 +101,7 @@ test("production ignores demo query and onboarding can be skipped", async ({
   await button(p, "إعداد PulseCore").click();
   await shot(p, "onboarding");
   await p.locator("dialog").getByText("تخطي الآن").click();
+  await expect(p.locator("dialog")).toHaveCount(0);
   await p.reload();
   await expect(p.locator(".hero")).toBeVisible();
   await expect(p.locator(".intro")).toHaveCount(0);

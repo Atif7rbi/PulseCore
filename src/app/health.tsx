@@ -146,7 +146,15 @@ export function Goals({ full = false }: { full?: boolean }) {
       {progress !== undefined ? (
         <>
           <progress max={100} value={progress} />
-          <small>{progress}% نحو الهدف</small>
+          <div className="between">
+            <small>
+              البداية ·{" "}
+              <bdi>
+                {base && convert(kilos(base))} {unit}
+              </bdi>
+            </small>
+            <strong>{progress}% نحو الهدف</strong>
+          </div>
         </>
       ) : (
         <button className="link" onClick={() => go("الملف الشخصي")}>
@@ -331,7 +339,18 @@ export function Health() {
                 }
                 info={
                   stamp(r.measuredAt) +
-                  ("arm" in r ? " · " + arm(r) + " · " + r.pulse + " bpm" : "")
+                  ("arm" in r
+                    ? " · " +
+                      arm(r) +
+                      " · " +
+                      r.pulse +
+                      " bpm" +
+                      (r.oxygenPercent
+                        ? " · SpO₂ " + r.oxygenPercent + "%"
+                        : "")
+                    : r.waist
+                      ? " · الخصر " + r.waist.value + " " + r.waist.unit
+                      : "")
                 }
                 action={() => edit(kind, { record: r })}
               />

@@ -83,15 +83,58 @@ export class LocalRecords {
       throw cause;
     }
   }
+  // WebKit can reject Blob writes. Store the bytes and restore the public Blob on reads.
+  private async encodePhoto<K extends Store>(
+    key: K,
+    row: Rows[K],
+  ): Promise<Rows[K]> {
+    if (key !== "profile" || !("photo" in row) || !(row.photo instanceof Blob))
+      return row;
+    const bytes = await Dexie.waitFor(row.photo.arrayBuffer());
+    return { ...row, photo: { type: row.photo.type, bytes } };
+  }
+  private decodePhoto<K extends Store>(key: K, row: Rows[K]): Rows[K] {
+    if (
+      key !== "profile" ||
+      !("photo" in row) ||
+      !row.photo ||
+      row.photo instanceof Blob
+    )
+      return row;
+    const photo = row.photo as { bytes: ArrayBuffer; type: string };
+    return { ...row, photo: new Blob([photo.bytes], { type: photo.type }) };
+  }
+  async snapshot() {
+    return this.db.transaction("r", this.db.tables, async () => {
+      const stores: [string, Rows[Store][]][] = await Promise.all(
+        this.db.tables.map(async (table) => [
+          table.name,
+          await table.toArray(),
+        ]),
+      );
+      for (const entry of stores)
+        if (entry[0] === "profile")
+          entry[1] = entry[1].map((row) =>
+            this.decodePhoto("profile", row as Rows["profile"]),
+          );
+      return {
+        database: this.db.name,
+        version: this.db.verno,
+        exportedAt: now(),
+        stores: Object.fromEntries(stores),
+      };
+    });
+  }
   async list<K extends Store>(key: K) {
     return this.table(key)
       .filter((row) => !row.deletedAt)
-      .toArray();
+      .toArray()
+      .then((rows) => rows.map((row) => this.decodePhoto(key, row)));
   }
   async get<K extends Store>(key: K, id: string) {
     try {
       const row = await this.table(key).get(id);
-      return row?.deletedAt ? undefined : row;
+      return !row || row.deletedAt ? undefined : this.decodePhoto(key, row);
     } catch (cause) {
       throw new StorageError("Cannot read " + key, { cause });
     }
@@ -104,7 +147,7 @@ export class LocalRecords {
       .toArray();
     if (rows.length > 1)
       throw new StorageError("Multiple active records require review: " + key);
-    return rows[0];
+    return rows[0] && this.decodePhoto(key, rows[0]);
   }
   private async require<K extends Store>(key: K, id: string) {
     const row = await this.get(key, id);
@@ -133,7 +176,7 @@ export class LocalRecords {
   }
   private async insert<K extends Store>(key: K, input: Input<K>) {
     const row = this.make(key, input);
-    await this.table(key).add(row);
+    await this.table(key).add(await this.encodePhoto(key, row));
     return row;
   }
   create<K extends Editable | "medications">(key: K, input: Input<K>) {
@@ -151,16 +194,33 @@ export class LocalRecords {
     return this.atomic(async () => {
       if (key === "profile" || key === "settings") await this.current(key);
       const row = this.make(key, input, await this.require(key, id));
-      await this.table(key).put(row);
+      await this.table(key).put(await this.encodePhoto(key, row));
       return row;
     });
   }
-  remove<K extends Editable>(key: K, id: string) {
+  remove<K extends Editable | "medication_logs">(key: K, id: string) {
     return this.atomic(async () => {
       const row = await this.require(key, id);
       if ("activeKey" in row) delete row.activeKey;
       row.updatedAt = row.deletedAt = now();
-      await this.table(key).put(row);
+      await this.table(key).put(await this.encodePhoto(key, row));
+    });
+  }
+  reviseDose(id: string, status: "taken" | "missed", takenAt?: string) {
+    return this.atomic(async () => {
+      const row = await this.require("medication_logs", id);
+      const input = fields.medication_logs.parse({
+        status,
+        takenAt,
+        medicationId: row.medicationId,
+        scheduledAt: row.scheduledAt,
+        dosageSnapshot: row.dosageSnapshot,
+      });
+      await this.table("medication_logs").put({
+        ...row,
+        ...input,
+        updatedAt: now(),
+      });
     });
   }
   archive(id: string) {
@@ -185,6 +245,8 @@ export class LocalRecords {
       const med = await this.require("medications", medicationId);
       if (med.state === "archived")
         throw new StorageError("Medication archived");
+      if (med.startsAt && effectiveAt < med.startsAt)
+        throw new StorageError("Change before prescription");
       const changes = await this.table("medication_changes")
         .where("medicationId")
         .equals(medicationId)
@@ -209,6 +271,8 @@ export class LocalRecords {
     return this.atomic(async () => {
       const med = await this.require("medications", input.medicationId);
       const scheduledAt = occurrenceMinute(input.scheduledAt);
+      if (med.startsAt && scheduledAt < med.startsAt)
+        throw new StorageError("Occurrence before prescription");
       // Older archived rows have only an update timestamp.
       if (
         med.state === "archived" &&
@@ -230,7 +294,23 @@ export class LocalRecords {
         .where("[medicationId+scheduledAt]")
         .between([med.id, scheduledAt], [med.id, end], true, true)
         .first();
-      if (existing) throw new StorageError("Duplicate scheduled dose");
+      if (existing) {
+        if (!existing.deletedAt)
+          throw new StorageError("Duplicate scheduled dose");
+        const validated = fields.medication_logs.parse({
+          ...input,
+          scheduledAt,
+          dosageSnapshot: existing.dosageSnapshot,
+        });
+        const restored = {
+          ...validated,
+          id: existing.id,
+          createdAt: existing.createdAt,
+          updatedAt: now(),
+        };
+        await this.table("medication_logs").put(restored);
+        return restored;
+      }
       return this.insert("medication_logs", {
         ...input,
         scheduledAt,

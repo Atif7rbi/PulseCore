@@ -781,3 +781,54 @@ dialog {
 body:has(main input:focus) nav {
   display: none;
 }
+.hero .reading {
+  font-size: clamp(36px, 11.6vw, 52px);
+  letter-spacing: -1.6px;
+}
+.hero .meta {
+  font-size: 14px;
+}
+.metric .value {
+  font-size: clamp(26px, 8vw, 36px);
+}
+.dashboard {
+  gap: 14px;
+}
+.dial {
+  font-size: clamp(30px, 9vw, 42px);
+  border: 3px solid var(--accent);
+  box-shadow:
+    0 0 0 7px var(--wash),
+    inset 0 0 0 12px var(--wash);
+}
+progress {
+  height: 13px;
+}
+.danger {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+form .save {
+  position: sticky;
+  bottom: 0;
+  min-height: 52px;
+  box-shadow: 0 0 0 8px var(--panel);
+  z-index: 1;
+}
+dialog {
+  scroll-padding-bottom: 78px;
+}
+.sheet label {
+  font-size: 15px;
+}
+.sheet input[type="number"] {
+  font-size: 19px;
+  font-weight: 600;
+  text-align: center;
+}
+.sheet input[type="date"],
+.sheet input[type="time"] {
+  min-width: 0;
+  max-width: 100%;
+}

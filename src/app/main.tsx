@@ -56,7 +56,16 @@ function Dashboard() {
       </div>
       <div className="actions">
         {actions.map((k) => (
-          <button key={k} onClick={() => edit(k)}>
+          <button
+            key={k}
+            onClick={() =>
+              k === "الدواء" &&
+              !demo &&
+              data.meds.some((m) => m.state === "active")
+                ? go("الأدوية")
+                : edit(k)
+            }
+          >
             <Glyph icon={signs[k]!} tone={tones[k]} />
             تسجيل {k}
           </button>
@@ -243,7 +252,9 @@ function Shell() {
         <Sheet key={sheet} title={sheet} close={() => open("")}>
           {sheet === "المظهر" ? (
             <Theme />
-          ) : ["مرحبًا بك", "استعادة الترتيب"].includes(sheet) ? (
+          ) : ["مرحبًا بك", "استعادة الترتيب", "نسخة احتياطية"].includes(
+              sheet,
+            ) ? (
             <Welcome />
           ) : (
             form && <Form info={form} data={data} finish={() => open("")} />

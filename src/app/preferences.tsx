@@ -13,6 +13,8 @@ import {
   Check,
 } from "lucide-react";
 import { Row, Tabs, Toggle, Glyph } from "./ui";
+import { backup } from "./save";
+import { demo } from "./data";
 import { useApp, defaults } from "./model";
 import { Goals } from "./health";
 import { day, number } from "./data";
@@ -163,7 +165,12 @@ export function Settings() {
           on={p.backup}
           set={(backup) => update({ backup })}
         />
-        <small>تفضيل فقط. لا تتوفر النسخ الاحتياطية في هذه النسخة.</small>
+        <small>التشفير مؤجل. النسخة الأساسية بصيغة JSON غير مشفّرة.</small>
+        {!demo && (
+          <button className="soft" onClick={() => open("نسخة احتياطية")}>
+            تصدير نسخة JSON
+          </button>
+        )}
       </section>
       <small>PulseCore · V1.0</small>
     </>
@@ -219,6 +226,36 @@ export function Customize() {
 }
 export function Welcome() {
   const { open, update, edit, sheet } = useApp();
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (sheet === "نسخة احتياطية")
+    return (
+      <>
+        <p>
+          يشمل الملف البيانات الشخصية والصور والسجلات المحذوفة والإعدادات. احفظه
+          في مكان آمن على جهازك.
+        </p>
+        <p className="notice">ملف JSON غير مشفّر</p>
+        {error && <p role="alert">تعذّر تجهيز النسخة</p>}
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await backup();
+              open("");
+            } catch {
+              setError(true);
+              setBusy(false);
+            }
+          }}
+        >
+          تنزيل الملف
+        </button>
+        <button onClick={() => open("")}>إلغاء</button>
+      </>
+    );
   if (sheet === "استعادة الترتيب")
     return (
       <>
@@ -252,15 +289,14 @@ export function Welcome() {
       <button
         className="primary"
         onClick={() => {
-          update({ started: true });
           edit("الملف");
         }}
       >
-        معاينة إعداد الملف
+        إعداد الملف الشخصي
       </button>
       <button
-        onClick={() => {
-          update({ started: true });
+        onClick={async () => {
+          await update({ started: true });
           open("");
         }}
       >

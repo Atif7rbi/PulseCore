@@ -37,6 +37,7 @@ export function TimerCard({ full = false }: { full?: boolean }) {
           className="primary"
           onClick={() =>
             edit("الصيام", {
+              session: active,
               initial: active?.startAt,
               details: active ? "إنهاء الجلسة" : "بدء جلسة",
             })
@@ -49,10 +50,12 @@ export function TimerCard({ full = false }: { full?: boolean }) {
           تعرّف أكثر
         </button>
       </div>
-      {full && (
+      {full && active && (
         <button
           className="link"
-          onClick={() => edit("الصيام", { initial: active?.startAt })}
+          onClick={() =>
+            edit("الصيام", { session: active, initial: active?.startAt })
+          }
         >
           تعديل أوقات الجلسة
         </button>
@@ -72,7 +75,7 @@ const topics = [
   "الترطيب والتغذية",
 ];
 export function Lifestyle() {
-  const { go, tab, data, stamp } = useApp();
+  const { go, tab, data, stamp, edit } = useApp();
   const items = [
     "الصيام المتقطع",
     "الوجبات",
@@ -128,6 +131,20 @@ export function Lifestyle() {
             {data.fasts.map((f) => (
               <Row
                 key={f.id}
+                action={() =>
+                  edit("الصيام", { session: f, initial: f.startAt })
+                }
+                end={
+                  f.endAt ? (
+                    <bdi>
+                      {elapsed(
+                        Math.floor(
+                          (Date.parse(f.endAt) - Date.parse(f.startAt)) / 1000,
+                        ),
+                      )}
+                    </bdi>
+                  ) : undefined
+                }
                 icon={Timer}
                 title={stamp(f.startAt)}
                 info={f.endAt ? "النهاية · " + stamp(f.endAt) : "مستمرة"}
@@ -187,6 +204,7 @@ export function Today({ full = false }: { full?: boolean }) {
       );
       return Array.from(times).flatMap((t) => {
         const iso = new Date(day() + "T" + t + ":00+03:00").toISOString();
+        if (m.startsAt && iso < m.startsAt) return [];
         const p =
           changes.find((c) => c.effectiveAt > iso)?.previous ?? m.prescription;
         const s = p.schedule;
@@ -201,7 +219,7 @@ export function Today({ full = false }: { full?: boolean }) {
             day(x.scheduledAt) === day() &&
             wall(x.scheduledAt) === t,
         );
-        return [{ m, t, log, dose: log?.dosageSnapshot ?? p.dosage }];
+        return [{ m, t, iso, log, dose: log?.dosageSnapshot ?? p.dosage }];
       });
     })
     .sort((a, b) => a.t.localeCompare(b.t));
@@ -216,7 +234,7 @@ export function Today({ full = false }: { full?: boolean }) {
         )}
       </div>
       {!slots.length && <Empty>لا توجد جرعات مجدولة اليوم</Empty>}
-      {slots.map(({ m, t, log, dose }) => (
+      {slots.map(({ m, t, iso, log, dose }) => (
         <div key={m.id + t}>
           <Row
             icon={log?.status === "taken" ? CheckCircle2 : Pill}
@@ -233,8 +251,9 @@ export function Today({ full = false }: { full?: boolean }) {
                   key={x}
                   onClick={() =>
                     edit("تناول", {
+                      slot: { medicationId: m.id, scheduledAt: iso },
                       initial: x,
-                      details: m.name + " · " + time(t),
+                      details: m.name + " · " + time(t) + " · " + dose,
                     })
                   }
                 >
@@ -250,7 +269,11 @@ export function Today({ full = false }: { full?: boolean }) {
 }
 export function Medications() {
   const { data, go, tab, edit, stamp } = useApp();
-  const [selected, pick] = useState<Medication>();
+  const [chosen, pick] = useState<Medication>();
+  const selected = data.meds.find(
+    (m) =>
+      m.id === chosen?.id && (m.state === "archived") === (tab === "الأرشيف"),
+  );
   const view = tab || "اليوم";
   const logs = data.logs.filter(
     (x) => !selected || x.medicationId === selected.id,
@@ -292,13 +315,20 @@ export function Medications() {
                     icon={Pill}
                     title={m.name}
                     info={schedule(m.prescription)}
-                    action={() => pick(m)}
+                    action={() => {
+                      pick(m);
+                      requestAnimationFrame(() =>
+                        document
+                          .getElementById("med-details")
+                          ?.scrollIntoView({ block: "start" }),
+                      );
+                    }}
                   />
                 ))}
             </section>
           )}
           {selected && (
-            <section>
+            <section id="med-details">
               <h3>{selected.name}</h3>
               <p>{schedule(selected.prescription)}</p>
               {selected.state === "active" && (
@@ -306,6 +336,7 @@ export function Medications() {
                   className="link"
                   onClick={() =>
                     edit("الدواء", {
+                      med: selected,
                       initial: selected.name,
                       details: "تعديل الوصفة",
                     })
@@ -336,6 +367,19 @@ export function Medications() {
                       (x.takenAt ? " · التناول " + stamp(x.takenAt) : "")
                     }
                     end={status[x.status]}
+                    action={() =>
+                      edit("تناول", {
+                        log: x,
+                        slot: {
+                          medicationId: x.medicationId,
+                          scheduledAt: x.scheduledAt,
+                        },
+                        details:
+                          x.dosageSnapshot + " · " + stamp(x.scheduledAt),
+                        initial:
+                          x.status === "taken" ? "تم التناول" : "فاتت الجرعة",
+                      })
+                    }
                   />
                 ))}
               </section>

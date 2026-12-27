@@ -76,6 +76,7 @@ export const fields = {
   medications: z.strictObject({
     name: text,
     prescription,
+    startsAt: utc.optional(),
     state: z.enum(["active", "archived"]),
   }),
   medication_logs: z

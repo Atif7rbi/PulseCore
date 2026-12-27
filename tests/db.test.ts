@@ -142,3 +142,38 @@ test("late dose uses the prescription effective when scheduled", async () => {
     /chronological/,
   );
 });
+test("a deleted occurrence can be recorded again without changing its identity or snapshot", async () => {
+  const m = await med();
+  const input = {
+    medicationId: m.id,
+    scheduledAt: t,
+    status: "missed" as const,
+  };
+  const log = await db.logDose(input);
+  await db.remove("medication_logs", log.id);
+  expect(await db.get("medication_logs", log.id)).toBeUndefined();
+  await db.changePrescription(m.id, { ...prescription, dosage: "B" }, t);
+  const restored = await db.logDose(input);
+  expect(restored.id).toBe(log.id);
+  expect(restored.dosageSnapshot).toBe("A");
+  await db.reviseDose(log.id, "taken", later);
+  expect(await db.get("medication_logs", log.id)).toMatchObject({
+    dosageSnapshot: "A",
+    takenAt: later,
+    scheduledAt: t,
+  });
+});
+test("backup includes all stores, archived prescriptions, deleted records and photo bytes", async () => {
+  const p = await db.create("profile", {
+    photo: new Blob(["sample"], { type: "image/png" }),
+  });
+  const m = await med();
+  await db.archive(m.id);
+  await db.remove("profile", p.id);
+  const snapshot = await db.snapshot();
+  expect(Object.keys(snapshot.stores)).toHaveLength(8);
+  expect(snapshot.stores.medications?.[0]).toMatchObject({ state: "archived" });
+  const row = snapshot.stores.profile?.[0];
+  expect(row?.deletedAt).toBeTruthy();
+  expect(row && "photo" in row && (await row.photo?.text())).toBe("sample");
+});

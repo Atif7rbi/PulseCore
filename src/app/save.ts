@@ -1,0 +1,212 @@
+import { LocalRecords, StorageError } from "../db/database";
+import { fields } from "../db/models";
+import type { FormInfo } from "./forms";
+import { day, wall } from "./data";
+export const weekdays = [
+  "الاثنين",
+  "الثلاثاء",
+  "الأربعاء",
+  "الخميس",
+  "الجمعة",
+  "السبت",
+  "الأحد",
+];
+export async function save(info: FormInfo, fd: FormData) {
+  const db = new LocalRecords();
+  const text = (key: string) => String(fd.get(key) ?? "").trim();
+  const num = (key: string) => (text(key) ? Number(text(key)) : undefined);
+  const instant = (key: string, old?: string) => {
+    const date = text("تاريخ " + key),
+      time = text("وقت " + key);
+    const now = new Date();
+    if (
+      !old &&
+      ["البداية", "النهاية", "التناول"].includes(key) &&
+      day(now) === date &&
+      wall(now) === time
+    )
+      return now.toISOString();
+    if (old && day(old) === date && wall(old) === time) return old;
+    return new Date(date + "T" + time + ":00+03:00").toISOString();
+  };
+  const r = info.record;
+  await db.open();
+  try {
+    if (info.kind === "الملف") {
+      const photo = fd.get("الصورة الشخصية");
+      if (photo instanceof File && photo.size > 8000000)
+        throw new StorageError("حجم الصورة يتجاوز 8 ميغابايت");
+      const height = num("الطول"),
+        target = num("الوزن المستهدف");
+      const profile = fields.profile.parse({
+        name: text("الاسم") || undefined,
+        birthDate: text("تاريخ الميلاد") || undefined,
+        sex: ({ ذكر: "male", أنثى: "female" } as Record<string, string>)[
+          text("الجنس")
+        ],
+        bloodType:
+          text("فصيلة الدم") === "غير معروف"
+            ? "unknown"
+            : text("فصيلة الدم") || undefined,
+        height:
+          height === undefined
+            ? undefined
+            : { value: height, unit: text("وحدة الطول") },
+        targetWeight:
+          target === undefined
+            ? undefined
+            : { value: target, unit: text("وحدة الوزن") },
+        trackingStart: text("بداية المتابعة") || undefined,
+        photo: photo instanceof File && photo.size ? photo : undefined,
+      });
+      if (!Object.values(profile).some((x) => x !== undefined))
+        throw new StorageError("أدخل حقلًا واحدًا على الأقل");
+      await db.atomic(async () => {
+        const current = await db.current("profile");
+        if (current) await db.update("profile", current.id, profile);
+        else await db.create("profile", profile);
+      });
+    } else if (info.kind === "الضغط") {
+      const record = fields.blood_pressure_records.parse({
+        systolic: num("الانقباضي"),
+        diastolic: num("الانبساطي"),
+        pulse: num("النبض"),
+        oxygenPercent: num("الأكسجين"),
+        arm: text("الذراع") === "اليمنى" ? "right" : "left",
+        pressureUnit: "mmHg",
+        measuredAt: instant("التسجيل", r?.measuredAt),
+        conditions: text("ظروف القياس") || undefined,
+        notes: text("ملاحظات") || undefined,
+      });
+      if (Date.parse(record.measuredAt) > Date.now())
+        throw new StorageError("اختر وقتًا حتى اللحظة الحالية");
+      if (r) await db.update("blood_pressure_records", r.id, record);
+      else await db.create("blood_pressure_records", record);
+    } else if (info.kind === "الوزن") {
+      const waist = num("محيط الخصر");
+      const record = fields.weight_records.parse({
+        weight: num("الوزن"),
+        unit: text("وحدة الوزن"),
+        measuredAt: instant("التسجيل", r?.measuredAt),
+        waist:
+          waist === undefined
+            ? undefined
+            : { value: waist, unit: text("وحدة الطول") },
+      });
+      if (Date.parse(record.measuredAt) > Date.now())
+        throw new StorageError("اختر وقتًا حتى اللحظة الحالية");
+      if (r) await db.update("weight_records", r.id, record);
+      else await db.create("weight_records", record);
+    } else if (info.kind === "الصيام") {
+      const startAt = instant("البداية", info.session?.startAt);
+      const endAt = fd.has("وقت النهاية")
+        ? instant("النهاية", info.session?.endAt)
+        : undefined;
+      if (
+        Date.parse(startAt) > Date.now() ||
+        (endAt && Date.parse(endAt) > Date.now())
+      )
+        throw new StorageError("اختر وقتًا حتى اللحظة الحالية");
+      if (endAt && endAt <= startAt)
+        throw new StorageError("يجب أن تكون النهاية بعد البداية");
+      if (info.session)
+        await db.update("fasting_sessions", info.session.id, {
+          startAt,
+          endAt,
+        });
+      else await db.create("fasting_sessions", { startAt, endAt });
+    } else if (info.kind === "الدواء") {
+      const times = Array.from(fd.keys())
+        .filter((k) => k.startsWith("موعد"))
+        .map(text)
+        .sort();
+      const schedule =
+        text("التكرار") === "يومي"
+          ? { frequency: "daily", times }
+          : {
+              frequency: "weekly",
+              times,
+              days: fd
+                .getAll("اليوم")
+                .map((x) => weekdays.indexOf(String(x)) + 1),
+            };
+      const startsAt = instant("بدء الوصفة");
+      const med = fields.medications.parse({
+        name: text("اسم الدواء"),
+        state: "active",
+        prescription: { dosage: text("الجرعة الموصوفة"), schedule },
+        startsAt,
+      });
+      if (info.med)
+        await db.changePrescription(info.med.id, med.prescription, startsAt);
+      else await db.create("medications", med);
+    } else if (info.kind === "تناول" && info.slot) {
+      const status = text("حالة الجرعة") === "تم التناول" ? "taken" : "missed";
+      const takenAt =
+        status === "taken" ? instant("التناول", info.log?.takenAt) : undefined;
+      if (takenAt && Date.parse(takenAt) > Date.now())
+        throw new StorageError("وقت التناول في المستقبل");
+      if (info.log) await db.reviseDose(info.log.id, status, takenAt);
+      else await db.logDose({ ...info.slot, status, takenAt });
+    } else throw new StorageError("تعذّر تحديد السجل");
+  } finally {
+    db.close();
+  }
+}
+export async function remove(info: FormInfo, profileId?: string) {
+  const db = new LocalRecords();
+  await db.open();
+  try {
+    if (info.record)
+      await db.remove(
+        "weight" in info.record ? "weight_records" : "blood_pressure_records",
+        info.record.id,
+      );
+    else if (info.session) await db.remove("fasting_sessions", info.session.id);
+    else if (info.log) await db.remove("medication_logs", info.log.id);
+    else if (info.med) await db.archive(info.med.id);
+    else if (info.kind === "الملف" && profileId)
+      await db.remove("profile", profileId);
+  } finally {
+    db.close();
+  }
+}
+export async function backup() {
+  const db = new LocalRecords();
+  await db.open();
+  try {
+    const snapshot = await db.snapshot();
+    const profiles = [];
+    for (const row of snapshot.stores.profile ?? []) {
+      if ("photo" in row && row.photo instanceof Blob) {
+        const photo = row.photo;
+        const bytes = new Uint8Array(await photo.arrayBuffer());
+        const parts = [];
+        for (let i = 0; i < bytes.length; i += 8192)
+          parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+        profiles.push({
+          ...row,
+          photo: { type: photo.type, base64: btoa(parts.join("")) },
+        });
+      } else profiles.push(row);
+    }
+    const url = URL.createObjectURL(
+      new Blob(
+        [
+          JSON.stringify({
+            ...snapshot,
+            stores: { ...snapshot.stores, profile: profiles },
+          }),
+        ],
+        { type: "application/json" },
+      ),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "PulseCore-" + day() + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } finally {
+    db.close();
+  }
+}

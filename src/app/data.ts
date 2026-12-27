@@ -1,5 +1,6 @@
 import { LocalRecords } from "../db/database";
 import type {
+  Settings,
   Profile,
   Medication,
   MedicationLog,
@@ -16,6 +17,7 @@ export type Extra = {
   detail?: string;
 };
 export type Data = {
+  settings?: Settings;
   profile?: Profile;
   bp: BloodPressure[];
   weights: Weight[];
@@ -40,8 +42,9 @@ export async function load(): Promise<Data> {
   const db = new LocalRecords();
   await db.open();
   try {
-    const [profile, bp, weights, meds, logs, changes, fasts] =
+    const [settings, profile, bp, weights, meds, logs, changes, fasts] =
       await Promise.all([
+        db.current("settings"),
         db.current("profile"),
         db.list("blood_pressure_records"),
         db.list("weight_records"),
@@ -50,7 +53,17 @@ export async function load(): Promise<Data> {
         db.list("medication_changes"),
         db.list("fasting_sessions"),
       ]);
-    return { profile, bp, weights, meds, logs, changes, fasts, extra: [] };
+    return {
+      settings,
+      profile,
+      bp,
+      weights,
+      meds,
+      logs,
+      changes,
+      fasts: fasts.sort((a, b) => b.startAt.localeCompare(a.startAt)),
+      extra: [],
+    };
   } finally {
     db.close();
   }
