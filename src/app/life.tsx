@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { BookOpen, Timer, Pill, Clock3, CheckCircle2 } from "lucide-react";
 import { useApp, signs, tones } from "./model";
-import { day, elapsed, wall } from "./data";
+import { occurrencesOn, canMarkMissed } from "../db/occurrences";
+import { day, elapsed } from "./data";
 import { Row, Add, Empty, Tabs, Glyph } from "./ui";
 import { Extra } from "./health";
 import type { Medication, Prescription } from "../db/models";
@@ -189,58 +190,79 @@ function schedule(p: Prescription) {
   );
 }
 export function Today({ full = false }: { full?: boolean }) {
-  const { data, edit, go, time } = useApp();
-  const week = new Date(day()).getUTCDay() || 7;
+  const { data, edit, go, time, stamp } = useApp();
+  const [selectedDate, selectDate] = useState("");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const today = day(new Date(now));
+  const date = selectedDate && selectedDate < today ? selectedDate : today;
+  const historical = date < today;
   const slots = data.meds
-    .filter((m) => m.state === "active")
-    .flatMap((m) => {
-      const changes = data.changes
-        .filter((c) => c.medicationId === m.id)
-        .sort((a, b) => a.effectiveAt.localeCompare(b.effectiveAt));
-      const times = new Set(
-        [m.prescription, ...changes.map((c) => c.previous)].flatMap(
-          (p) => p.schedule.times,
-        ),
-      );
-      return Array.from(times).flatMap((t) => {
-        const iso = new Date(day() + "T" + t + ":00+03:00").toISOString();
-        if (m.startsAt && iso < m.startsAt) return [];
-        const p =
-          changes.find((c) => c.effectiveAt > iso)?.previous ?? m.prescription;
-        const s = p.schedule;
-        if (
-          !s.times.includes(t) ||
-          (s.frequency === "weekly" && !s.days.includes(week))
-        )
-          return [];
-        const log = data.logs.find(
-          (x) =>
-            x.medicationId === m.id &&
-            day(x.scheduledAt) === day() &&
-            wall(x.scheduledAt) === t,
-        );
-        return [{ m, t, iso, log, dose: log?.dosageSnapshot ?? p.dosage }];
-      });
-    })
+    .filter((m) => historical || m.state === "active")
+    .flatMap((m) =>
+      occurrencesOn(m, data.changes, date).map(
+        ({ time: t, instant: iso, dosage }) => {
+          const log = data.logs.find(
+            (x) =>
+              x.medicationId === m.id &&
+              x.scheduledAt.slice(0, 16) === iso.slice(0, 16),
+          );
+          return { m, t, iso, log, dose: log?.dosageSnapshot ?? dosage };
+        },
+      ),
+    )
     .sort((a, b) => a.t.localeCompare(b.t));
   return (
     <section>
       <div className="between">
-        <h3>أدوية اليوم</h3>
+        <h3>{historical ? "جرعات سابقة" : "أدوية اليوم"}</h3>
         {!full && (
           <button className="link" onClick={() => go("الأدوية")}>
             الجدول
           </button>
         )}
       </div>
-      {!slots.length && <Empty>لا توجد جرعات مجدولة اليوم</Empty>}
+      {full && (
+        <div className="between">
+          <label>
+            تاريخ الجرعات
+            <input
+              type="date"
+              dir="ltr"
+              value={date}
+              max={today}
+              onChange={(e) =>
+                selectDate(e.target.value < today ? e.target.value : "")
+              }
+            />
+          </label>
+          {historical && (
+            <button className="link" onClick={() => selectDate("")}>
+              العودة لليوم
+            </button>
+          )}
+        </div>
+      )}
+      {!slots.length && (
+        <Empty>
+          لا توجد جرعات مجدولة {historical ? "في هذا التاريخ" : "اليوم"}
+        </Empty>
+      )}
       {slots.map(({ m, t, iso, log, dose }) => (
         <div key={m.id + t}>
           <Row
             icon={log?.status === "taken" ? CheckCircle2 : Pill}
             tone={log ? "mint" : "blue"}
             title={m.name}
-            info={dose + " · " + time(t)}
+            info={
+              dose +
+              " · " +
+              time(t) +
+              (m.state === "archived" ? " · مؤرشف" : "")
+            }
             end={<small>{log ? status[log.status] : "لم تُسجّل بعد"}</small>}
           />
           {!log && (
@@ -249,11 +271,12 @@ export function Today({ full = false }: { full?: boolean }) {
                 <button
                   className="soft"
                   key={x}
+                  disabled={x === "فاتت الجرعة" && !canMarkMissed(iso, now)}
                   onClick={() =>
                     edit("تناول", {
                       slot: { medicationId: m.id, scheduledAt: iso },
                       initial: x,
-                      details: m.name + " · " + time(t) + " · " + dose,
+                      details: m.name + " · " + stamp(iso) + " · " + dose,
                     })
                   }
                 >

@@ -217,3 +217,52 @@ test("legacy archived medication uses its last update as cutoff", async () => {
   await db.logDose(dose(old.id, start));
   await expect(db.logDose(dose(old.id, evening))).rejects.toThrow(/archival/);
 });
+
+test("missed status is rejected before the scheduled minute on insert, edit and restoration", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse(start) - 1);
+  const medication = await med();
+  const input = dose(medication.id, offset);
+  await expect(db.logDose(input)).rejects.toThrow(/قبل موعدها/);
+  const log = await db.logDose({
+    ...input,
+    status: "taken",
+    takenAt: new Date().toISOString(),
+  });
+  await expect(db.reviseDose(log.id, "missed")).rejects.toThrow(/قبل موعدها/);
+  expect(await db.get("medication_logs", log.id)).toEqual(log);
+  await db.remove("medication_logs", log.id);
+  await expect(db.logDose(input)).rejects.toThrow(/قبل موعدها/);
+  expect(await db.list("medication_logs")).toEqual([]);
+  vi.setSystemTime(new Date(start));
+  expect((await db.logDose(input)).status).toBe("missed");
+});
+
+test("explicit profile removals preserve omitted fields and reject conflicting edits", async () => {
+  const profile = await db.create("profile", {
+    height,
+    name: "Test",
+    photo: new Blob(["sample"], { type: "image/png" }),
+    birthDate: "2000-01-01",
+  });
+  await db.patchProfile(profile.id, { name: undefined }, ["photo"]);
+  expect(await other.current("profile")).toMatchObject({
+    height,
+    name: "Test",
+    birthDate: "2000-01-01",
+  });
+  expect(await other.current("profile")).not.toHaveProperty("photo");
+  await expect(
+    db.patchProfile(profile.id, { name: "New" }, ["name"]),
+  ).rejects.toThrow();
+  await expect(
+    db.patchProfile(profile.id, {}, ["id" as "name"]),
+  ).rejects.toThrow();
+  await db.patchProfile(profile.id, {}, ["birthDate"]);
+  expect(await db.current("profile")).not.toHaveProperty("birthDate");
+  expect(await db.current("profile")).toMatchObject({
+    name: "Test",
+    id: profile.id,
+    createdAt: profile.createdAt,
+  });
+});

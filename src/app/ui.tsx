@@ -70,10 +70,12 @@ export function Add({ title, go }: { title: string; go: () => void }) {
   );
 }
 export function Tabs({
+  disabledItem,
   items,
   value,
   set,
 }: {
+  disabledItem?: string;
   items: string[];
   value: string;
   set: (v: string) => void;
@@ -84,6 +86,7 @@ export function Tabs({
         <button
           type="button"
           key={i}
+          disabled={i === disabledItem}
           aria-pressed={value === i}
           onClick={() => set(i)}
         >

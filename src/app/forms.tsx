@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { day, wall, elapsed, type Data } from "./data";
 import { Tabs, Toggle } from "./ui";
 import { demo } from "./data";
 import { useApp } from "./model";
 import { save, remove, weekdays } from "./save";
+import { canMarkMissed } from "../db/occurrences";
 import { StorageError } from "../db/database";
 import type {
   BloodPressure,
@@ -61,7 +62,7 @@ export function Form({
     setBusy(true);
     try {
       if (confirm) await remove(info, p?.id);
-      else await save(info, fd);
+      else await save(info, fd, p);
       if (k === "الملف" && !prefs.started) await update({ started: true });
       await refresh();
       if (info.med && confirm) go("الأدوية", "الأرشيف");
@@ -84,7 +85,16 @@ export function Form({
   const starting = k === "الصيام" && info.details === "بدء جلسة";
   const bp = r && "systolic" in r ? r : undefined,
     w = r && "weight" in r ? r : undefined;
-  const [dose, setDose] = useState(info.initial ?? "تم التناول");
+  const [now, setNow] = useState(Date.now);
+  const canMiss = !info.slot || canMarkMissed(info.slot.scheduledAt, now);
+  useEffect(() => {
+    if (!info.slot || canMiss) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [info.slot, canMiss]);
+  const [dose, setDose] = useState(
+    canMiss ? (info.initial ?? "تم التناول") : "تم التناول",
+  );
   const [freq, setFreq] = useState(
       schedule?.frequency === "weekly" ? "أسبوعي" : "يومي",
     ),
@@ -94,6 +104,7 @@ export function Form({
     [review, show] = useState<[string, string][]>(),
     [birth, setBirth] = useState(p?.birthDate ?? "");
   const [photo, setPhoto] = useState("");
+  const [clearPhoto, setClearPhoto] = useState(false);
   const field = (
     label: string,
     type = "text",
@@ -318,10 +329,12 @@ export function Form({
     تناول: (
       <>
         <Tabs
+          disabledItem={canMiss ? undefined : "فاتت الجرعة"}
           items={["تم التناول", "فاتت الجرعة"]}
           value={dose}
           set={setDose}
         />
+        {!canMiss && <small>يمكن تسجيل الجرعة فائتة بعد حلول موعدها.</small>}
         <input type="hidden" name="حالة الجرعة" value={dose} />
         {dose === "تم التناول" && when("التناول", info.log?.takenAt)}
       </>
@@ -332,10 +345,12 @@ export function Form({
           الصورة الشخصية
           <input
             type="file"
+            disabled={clearPhoto}
             name="الصورة الشخصية"
             accept="image/*"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              setPhoto("");
               if (f) {
                 const reader = new FileReader();
                 reader.onload = () => setPhoto(String(reader.result));
@@ -344,7 +359,22 @@ export function Form({
             }}
           />
         </label>
-        {photo && <img className="avatar" src={photo} alt="معاينة الصورة" />}
+        {p?.photo && (
+          <Toggle
+            label="إزالة الصورة الشخصية"
+            on={clearPhoto}
+            set={setClearPhoto}
+          />
+        )}
+        {clearPhoto && <input type="hidden" name="إزالة الصورة" value="1" />}
+        {photo && !clearPhoto && (
+          <img className="avatar" src={photo} alt="معاينة الصورة" />
+        )}
+        {p && (
+          <small>
+            لمسح حقل محفوظ، أفرغه ثم اضغط حفظ. تبقى الحقول الأخرى محفوظة.
+          </small>
+        )}
         {field("الاسم", "text", p?.name, true)}
         <label>
           تاريخ الميلاد
@@ -434,6 +464,13 @@ export function Form({
             return error("يجب أن تكون النهاية بعد البداية");
           entries.push(["المدة", elapsed(diff / 1000)]);
         }
+        if (
+          k === "تناول" &&
+          dose === "فاتت الجرعة" &&
+          info.slot &&
+          !canMarkMissed(info.slot.scheduledAt)
+        )
+          return error("لم يحن موعد الجرعة بعد");
         if (unknown) entries.push(["الجرعة الفعلية", "غير مؤكدة"]);
         error("");
         if (!preview) {

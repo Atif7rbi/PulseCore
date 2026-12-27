@@ -1,5 +1,5 @@
-import { LocalRecords, StorageError } from "../db/database";
-import { fields } from "../db/models";
+import { LocalRecords, StorageError, type ProfileField } from "../db/database";
+import { fields, type Profile } from "../db/models";
 import type { FormInfo } from "./forms";
 import { day, wall } from "./data";
 export const weekdays = [
@@ -11,7 +11,11 @@ export const weekdays = [
   "السبت",
   "الأحد",
 ];
-export async function save(info: FormInfo, fd: FormData) {
+export async function save(
+  info: FormInfo,
+  fd: FormData,
+  dataProfile?: Profile,
+) {
   const db = new LocalRecords();
   const text = (key: string) => String(fd.get(key) ?? "").trim();
   const num = (key: string) => (text(key) ? Number(text(key)) : undefined);
@@ -59,11 +63,34 @@ export async function save(info: FormInfo, fd: FormData) {
         trackingStart: text("بداية المتابعة") || undefined,
         photo: photo instanceof File && photo.size ? photo : undefined,
       });
-      if (!Object.values(profile).some((x) => x !== undefined))
+      const labels: Record<Exclude<ProfileField, "photo">, string> = {
+        name: "الاسم",
+        birthDate: "تاريخ الميلاد",
+        sex: "الجنس",
+        bloodType: "فصيلة الدم",
+        height: "الطول",
+        targetWeight: "الوزن المستهدف",
+        trackingStart: "بداية المتابعة",
+      };
+      const clear: ProfileField[] = [];
+      const previous = dataProfile;
+      for (const field of Object.keys(labels) as (keyof typeof labels)[]) {
+        if (!fd.has(labels[field])) continue;
+        if (previous?.[field] !== undefined && !text(labels[field]))
+          clear.push(field);
+        else if (
+          JSON.stringify(previous?.[field]) === JSON.stringify(profile[field])
+        )
+          delete profile[field];
+      }
+      if (fd.has("إزالة الصورة")) clear.push("photo");
+      if (!previous && !Object.values(profile).some((x) => x !== undefined))
         throw new StorageError("أدخل حقلًا واحدًا على الأقل");
       await db.atomic(async () => {
         const current = await db.current("profile");
-        if (current) await db.update("profile", current.id, profile);
+        if (previous && current?.id !== previous.id)
+          throw new StorageError("تغيّر الملف الشخصي. أعد فتحه");
+        if (current) await db.patchProfile(current.id, profile, clear);
         else await db.create("profile", profile);
       });
     } else if (info.kind === "الضغط") {

@@ -170,11 +170,13 @@ test("multiple doses, revision and archival preserve historical prescription", a
   await fill(p, "اسم الدواء", "دواء تجريبي");
   await fill(p, "الجرعة الموصوفة", "أ");
   await fill(p, "تاريخ بدء الوصفة", yesterday());
+  await fill(p, "وقت بدء الوصفة", "00:00");
   await fill(p, "موعد 1", "08:00");
   await click(p, "+ إضافة موعد");
   await fill(p, "موعد 2", "20:00");
   await save(p);
   await expect(p.getByText("لم تُسجّل بعد")).toHaveCount(2);
+  await p.getByLabel("تاريخ الجرعات").fill(yesterday());
   await btn(p, "فاتت الجرعة").first().click();
   await expect(p.locator("dialog")).toBeVisible();
   await save(p);
@@ -242,4 +244,118 @@ test("legacy preferences migrate once, partial profile and weight edits survive 
   await expect(
     p.getByText("ستظهر القياسات هنا لتعديلها ومقارنتها"),
   ).toBeVisible();
+});
+
+test("future missed actions stay disabled in schedule and dose form until the slot", async ({
+  page: p,
+}) => {
+  const now = new Date("2026-04-06T06:59:00Z");
+  await p.clock.install({ time: now });
+  await open(p);
+  await click(p, "الأدوية");
+  await click(p, "إضافة دواء");
+  await fill(p, "اسم الدواء", "اختبار الفترة");
+  await fill(p, "الجرعة الموصوفة", "أ");
+  await fill(p, "موعد 1", "10:00");
+  await save(p);
+  await expect(btn(p, "فاتت الجرعة")).toBeDisabled();
+  await click(p, "تم التناول");
+  const missed = p
+    .locator("dialog")
+    .getByRole("button", { name: "فاتت الجرعة" });
+  await expect(missed).toBeDisabled();
+  await p.clock.fastForward(61000);
+  await expect(missed).toBeEnabled();
+  await missed.click();
+  await save(p);
+  await expect(p.getByText("فاتت الجرعة")).toBeVisible();
+});
+
+test("historical schedule respects prescription changes, archive and logged slots", async ({
+  page: p,
+}) => {
+  await p.clock.setFixedTime(new Date("2026-04-06T12:00:00Z"));
+  await open(p);
+  await click(p, "الأدوية");
+  await click(p, "إضافة دواء");
+  await fill(p, "اسم الدواء", "اختبار التاريخ");
+  await fill(p, "الجرعة الموصوفة", "الأولى");
+  await fill(p, "تاريخ بدء الوصفة", "2026-04-03");
+  await fill(p, "وقت بدء الوصفة", "09:00");
+  await fill(p, "موعد 1", "08:00");
+  await click(p, "+ إضافة موعد");
+  await fill(p, "موعد 2", "10:00");
+  await save(p);
+  await click(p, "أدويتي");
+  await p.getByRole("button", { name: /اختبار التاريخ/ }).click();
+  await click(p, "تغيير الوصفة");
+  await fill(p, "الجرعة الموصوفة", "الثانية");
+  await fill(p, "تاريخ بدء الوصفة", "2026-04-04");
+  await fill(p, "وقت بدء الوصفة", "09:00");
+  await fill(p, "موعد 2", "16:00");
+  await save(p);
+  await click(p, "تغيير الوصفة");
+  await click(p, "أرشفة الدواء");
+  await click(p, "تأكيد أرشفة الدواء");
+  await expect(p.getByRole("dialog")).toHaveCount(0);
+  await click(p, "اليوم");
+  const input = p.getByLabel("تاريخ الجرعات");
+  await input.fill("2026-04-02");
+  await expect(p.getByText("لم تُسجّل بعد")).toHaveCount(0);
+  await input.fill("2026-04-03");
+  await expect(p.getByText("لم تُسجّل بعد")).toHaveCount(1);
+  await expect(p.getByText(/الأولى · 10:00/)).toBeVisible();
+  await input.fill("2026-04-04");
+  await expect(p.getByText(/الأولى · 08:00/)).toBeVisible();
+  await expect(p.getByText(/الثانية · 16:00/)).toBeVisible();
+  await btn(p, "فاتت الجرعة").first().click();
+  await save(p);
+  await expect(btn(p, "فاتت الجرعة")).toHaveCount(1);
+  await p.reload();
+  await click(p, "الأدوية");
+  await input.fill("2026-04-04");
+  await expect(btn(p, "فاتت الجرعة")).toHaveCount(1);
+  await click(p, "السجل");
+  await expect(
+    p.getByRole("button", {
+      name: /اختبار التاريخ.*الأولى.*08:00.*فاتت الجرعة/,
+    }),
+  ).toBeVisible();
+});
+
+test("remove one profile value and photo, keep other fields after reopening", async ({
+  page: p,
+}) => {
+  await open(p);
+  await click(p, "الملف الشخصي");
+  await click(p, "تعديل الملف");
+  await fill(p, "الاسم", "اختبار");
+  await fill(p, "الطول", "175");
+  await fill(p, "الوزن المستهدف", "70");
+  await field(p, "الصورة الشخصية").setInputFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2UAAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await save(p);
+  await click(p, "تعديل الملف");
+  await fill(p, "الوزن المستهدف", "");
+  await save(p);
+  await expect(p.locator("img.avatar").first()).toBeVisible();
+  await click(p, "تعديل الملف");
+  await p.getByRole("switch", { name: "إزالة الصورة الشخصية" }).click();
+  await save(p);
+  await p.reload();
+  await click(p, "الملف الشخصي");
+  await click(p, "تعديل الملف");
+  await expect(field(p, "الاسم")).toHaveValue("اختبار");
+  await expect(field(p, "الطول")).toHaveValue("175");
+  await expect(field(p, "الوزن المستهدف")).toHaveValue("");
+  await expect(
+    p.getByRole("switch", { name: "إزالة الصورة الشخصية" }),
+  ).toHaveCount(0);
+  await expect(p.locator("img.avatar")).toHaveCount(0);
 });

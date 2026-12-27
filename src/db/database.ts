@@ -1,8 +1,8 @@
+import { canMarkMissed, prescriptionAt } from "./occurrences";
 import Dexie from "dexie";
 import {
   fields,
   utc,
-  riyadhDate,
   type RecordsByStore as Rows,
   type Prescription,
 } from "./models";
@@ -27,20 +27,10 @@ export class StorageError extends Error {}
 function occurrenceMinute(value: string) {
   return utc.parse(value).slice(0, 16) + ":00.000Z";
 }
-const clock = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Riyadh",
-  hourCycle: "h23",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-function checkSchedule({ schedule }: Prescription, instant: string) {
-  const time = clock.format(new Date(instant));
-  const day = new Date(riyadhDate(instant)).getUTCDay() || 7;
-  if (
-    !schedule.times.includes(time) ||
-    (schedule.frequency === "weekly" && !schedule.days.includes(day))
-  )
-    throw new StorageError("Occurrence outside prescription schedule");
+export type ProfileField = keyof Input<"profile">;
+function validateStatus(status: string, scheduledAt: string) {
+  if (status === "missed" && !canMarkMissed(scheduledAt))
+    throw new StorageError("لا يمكن تسجيل جرعة فائتة قبل موعدها");
 }
 export class LocalRecords {
   private db: Dexie;
@@ -198,6 +188,23 @@ export class LocalRecords {
       return row;
     });
   }
+  patchProfile(id: string, input: Input<"profile">, clear: ProfileField[]) {
+    return this.atomic(async () => {
+      await this.current("profile");
+      const old = await this.require("profile", id);
+      const row = this.make("profile", input, old);
+      for (const field of clear) {
+        if (
+          !Object.hasOwn(fields.profile.shape, field) ||
+          input[field] !== undefined
+        )
+          throw new StorageError("Invalid profile removal");
+        delete row[field];
+      }
+      await this.table("profile").put(await this.encodePhoto("profile", row));
+      return row;
+    });
+  }
   remove<K extends Editable | "medication_logs">(key: K, id: string) {
     return this.atomic(async () => {
       const row = await this.require(key, id);
@@ -209,6 +216,7 @@ export class LocalRecords {
   reviseDose(id: string, status: "taken" | "missed", takenAt?: string) {
     return this.atomic(async () => {
       const row = await this.require("medication_logs", id);
+      validateStatus(status, row.scheduledAt);
       const input = fields.medication_logs.parse({
         status,
         takenAt,
@@ -271,6 +279,7 @@ export class LocalRecords {
     return this.atomic(async () => {
       const med = await this.require("medications", input.medicationId);
       const scheduledAt = occurrenceMinute(input.scheduledAt);
+      validateStatus(input.status, scheduledAt);
       if (med.startsAt && scheduledAt < med.startsAt)
         throw new StorageError("Occurrence before prescription");
       // Older archived rows have only an update timestamp.
@@ -280,14 +289,13 @@ export class LocalRecords {
       )
         throw new StorageError("Occurrence at or after archival");
       // A late entry uses the prescription at the scheduled occurrence.
-      const next = (
-        await this.table("medication_changes")
-          .where("medicationId")
-          .equals(med.id)
-          .sortBy("effectiveAt")
-      ).find((change) => change.effectiveAt > scheduledAt);
-      const prescription = next?.previous ?? med.prescription;
-      checkSchedule(prescription, scheduledAt);
+      const history = await this.table("medication_changes")
+        .where("medicationId")
+        .equals(med.id)
+        .sortBy("effectiveAt");
+      const prescription = prescriptionAt(med, history, scheduledAt);
+      if (!prescription)
+        throw new StorageError("Occurrence outside prescription schedule");
       // The original unique index may contain non-zero seconds from v1.
       const end = scheduledAt.slice(0, 16) + ":59.999Z";
       const existing = await this.table("medication_logs")
