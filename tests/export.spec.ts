@@ -105,7 +105,7 @@ test("offline Arabic PDF and Markdown from actual synthetic records", async ({
     await writeFile("review/PC-02B/final/sample.pdf", pdf);
     await writeFile("review/PC-02B/final/sample.md", md);
   }
-  await p.getByRole("switch", { name: "إزالة بيانات الهوية" }).click();
+  await p.getByRole("switch", { name: "إخفاء الاسم وتاريخ الميلاد" }).click();
   await expect(p.locator(".report")).toContainText("هوية اختبار");
   await p.getByLabel("نوع التقرير").selectOption({ label: "تقرير الوزن" });
   await click(p, "معاينة التقرير");
@@ -316,13 +316,11 @@ test("V1 preview warns before replacing the six newer stores and cancel preserve
     exportedAt: "2026-04-02T12:00:00.000Z",
     stores,
   });
-  await p
-    .locator('dialog input[type="file"]')
-    .setInputFiles({
-      name: "legacy.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(file),
-    });
+  await p.locator('dialog input[type="file"]').setInputFiles({
+    name: "legacy.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(file),
+  });
   await click(p, "فحص النسخة");
   await expect(p.locator("dialog")).toContainText("تُفرّغ المتاجر الستة الأحدث");
   await expect(button(p, "تأكيد استبدال البيانات")).toBeVisible();

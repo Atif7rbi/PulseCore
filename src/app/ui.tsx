@@ -35,7 +35,7 @@ export function Row({
   end,
   tone,
 }: {
-  title: string;
+  title: ReactNode;
   info?: ReactNode;
   icon?: Icon;
   action?: () => void;

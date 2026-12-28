@@ -23,7 +23,7 @@ const header = z.strictObject({
   stores: z.record(z.string(), z.array(z.unknown())),
 });
 const current = header.extend({
-  appVersion: z.literal(appVersion),
+  appVersion: z.string().trim().min(1).max(80),
   format: z.literal(1),
   counts: z.record(z.string(), z.number().int().nonnegative()),
   checksum: z.string().regex(/^[a-f0-9]{64}$/),

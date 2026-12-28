@@ -150,7 +150,7 @@ export const fields = {
     pressureUnit: z.literal("mmHg"),
     pulse: positive,
     oxygenPercent: positive.max(100).optional(),
-    arm: z.enum(["left", "right"]),
+    arm: z.enum(["left", "right"]).optional(),
     measuredAt: utc,
     conditions: text.optional(),
     notes: text.optional(),
@@ -208,6 +208,26 @@ export interface Metadata {
   deletedAt?: string;
 }
 export interface Profile extends Metadata, z.infer<typeof fields.profile> {}
+// Historical backups are validated structurally. Only new writes require ordered readings.
+export function pressureErrors(values: {
+  systolic?: number;
+  diastolic?: number;
+  pulse?: number;
+}) {
+  const errors: Partial<Record<keyof typeof values, string>> = {};
+  for (const field of ["systolic", "diastolic", "pulse"] as const) {
+    const value = values[field];
+    if (value === undefined || !Number.isFinite(value) || value <= 0)
+      errors[field] = "أدخل رقمًا أكبر من صفر";
+  }
+  if (
+    !errors.systolic &&
+    !errors.diastolic &&
+    values.systolic! <= values.diastolic!
+  )
+    errors.systolic = "يجب أن يكون الانقباضي أعلى من الانبساطي";
+  return errors;
+}
 export interface BloodPressure
   extends Metadata, z.infer<typeof fields.blood_pressure_records> {}
 export interface Weight

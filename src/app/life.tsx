@@ -512,6 +512,7 @@ export function Timeline({ full = false }: { full?: boolean }) {
           action={e.entry ? () => edit(e.kind, { entry: e.entry }) : undefined}
           end={
             <bdi
+              dir={e.kind === "الضغط" ? "ltr" : undefined}
               className={
                 e.entry && e.kind !== "التحاليل" && e.kind !== "النوم"
                   ? "localized"

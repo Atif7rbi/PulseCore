@@ -1,4 +1,10 @@
 import type { Weight } from "../db/models";
+export const armLabel = (arm?: "left" | "right") =>
+  arm === "left"
+    ? "الذراع اليسرى"
+    : arm === "right"
+      ? "الذراع اليمنى"
+      : "الذراع غير محددة";
 export const zone = "Asia/Riyadh";
 export const day = (v: Date | string = new Date()) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(new Date(v));

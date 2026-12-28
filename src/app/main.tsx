@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   Plus,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import {
   useApp,
   useModel,
@@ -303,6 +303,19 @@ function Shell() {
   );
 }
 function App() {
+  useEffect(() => {
+    if (demo) return;
+    async function requestPersistence() {
+      try {
+        const storage = navigator.storage;
+        if (storage?.persist && !(await storage.persisted?.()))
+          await storage.persist();
+      } catch {
+        // A denied or unavailable request must not prevent local use.
+      }
+    }
+    void requestPersistence();
+  }, []);
   return (
     <Context.Provider value={useModel()}>
       <Shell />

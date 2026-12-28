@@ -1,5 +1,5 @@
 import type { Data, Extra } from "./data";
-import { day, wall, kilos, number, elapsed } from "./time";
+import { day, wall, kilos, number, elapsed, armLabel } from "./time";
 import { compareLabs } from "./history";
 
 export const sections = [
@@ -122,7 +122,7 @@ function makeBlock(data: Data, title: string, range: Range): Block {
         join(
           b.systolic + "/" + b.diastolic + " mmHg",
           b.pulse + " bpm",
-          b.arm === "left" ? "الذراع اليسرى" : "الذراع اليمنى",
+          armLabel(b.arm),
           b.oxygenPercent === undefined
             ? undefined
             : "SpO₂ " + b.oxygenPercent + "%",
@@ -396,7 +396,7 @@ export function buildReport(data: Data, options: Options) {
   return { type, range, previous, identity, blocks, generatedOn: day() };
 }
 export const warning =
-  "قد تتضمن الملاحظات والنصوص الحرة معلومات تعريفية. راجعها قبل المشاركة.";
+  "PulseCore أداة تسجيل شخصية. التقارير غير مشفّرة. قد تتضمن الملاحظات والنصوص الحرة معلومات تعريفية. راجعها قبل المشاركة.";
 const safe = (text: string) =>
   text.replace(/[\r\n]+/g, " ").replace(/[\\|<>*_`[\]]/g, "\\$&");
 export function markdown(report: Report) {
@@ -424,7 +424,15 @@ export function markdown(report: Report) {
           "| التاريخ | التفاصيل |",
           "| --- | --- |",
           ...block.rows.map(
-            (r) => "| " + r.date + " | " + safe(r.details) + " |",
+            (r) =>
+              "| " +
+              r.date +
+              " | " +
+              safe(r.details).replace(
+                /^(\d+(?:\.\d+)?\/\d+(?:\.\d+)? mmHg)/,
+                "\u2066$1\u2069",
+              ) +
+              " |",
           ),
         );
       lines.push(...block.notes.map((s) => "- " + safe(s)));

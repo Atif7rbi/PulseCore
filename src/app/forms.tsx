@@ -1,5 +1,10 @@
 import { type Entry } from "./history";
-import { mealTypes, labCategories, injectionSites } from "../db/models";
+import {
+  mealTypes,
+  labCategories,
+  injectionSites,
+  pressureErrors,
+} from "../db/models";
 import { useState, useEffect, type ReactNode } from "react";
 import { day, wall, elapsed, type Data } from "./data";
 import { Tabs, Toggle } from "./ui";
@@ -15,6 +20,11 @@ import type {
   MedicationLog,
   FastingSession,
 } from "../db/models";
+const pressureFields = {
+  الانقباضي: "systolic",
+  الانبساطي: "diastolic",
+  النبض: "pulse",
+} as const;
 export const actions = [
   "الضغط",
   "الوزن",
@@ -99,6 +109,16 @@ export function Form({
   const starting = k === "الصيام" && info.details === "بدء جلسة";
   const bp = r && "systolic" in r ? r : undefined,
     w = r && "weight" in r ? r : undefined;
+  const [arm, setArm] = useState(
+    bp?.arm === "left" ? "اليسرى" : bp?.arm === "right" ? "اليمنى" : "",
+  );
+  const suggestion =
+    !bp && k === "الضغط"
+      ? data.bp
+          .filter((row) => row.arm)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.arm
+      : undefined;
+  const [issues, setIssues] = useState<ReturnType<typeof pressureErrors>>({});
   const [now, setNow] = useState(Date.now);
   const canMiss = !info.slot || canMarkMissed(info.slot.scheduledAt, now);
   useEffect(() => {
@@ -128,46 +148,67 @@ export function Form({
     optional = false,
     unit = "",
     max?: number,
-  ) => (
-    <label>
-      {label}
-      {unit ? " · " + unit : ""}
-      {optional ? " (اختياري)" : ""}
-      <input
-        name={label}
-        list={label === "اسم التحليل" ? "lab-options" : undefined}
-        readOnly={label === "اسم الدواء" && !!info.med}
-        type={type}
-        dir={type === "text" ? "auto" : "ltr"}
-        defaultValue={value}
-        required={!optional}
-        onInput={(e) => e.currentTarget.setCustomValidity("")}
-        pattern={type === "text" ? ".*\\S.*" : undefined}
-        inputMode={
-          type === "number"
-            ? ["الانقباضي", "الانبساطي", "النبض"].includes(label)
-              ? "numeric"
-              : "decimal"
-            : undefined
-        }
-        min={
-          type === "number"
-            ? [
-                "السعرات",
-                "البروتين",
-                "الكربوهيدرات",
-                "الدهون",
-                "الخطوات",
-              ].includes(label)
-              ? 0
-              : 0.01
-            : undefined
-        }
-        step={type === "number" ? (label === "الخطوات" ? 1 : "any") : undefined}
-        max={max}
-      />
-    </label>
-  );
+  ) => {
+    const key = pressureFields[label as keyof typeof pressureFields];
+    const issue = key && issues[key];
+    return (
+      <label>
+        {label}
+        {unit ? " · " + unit : ""}
+        {optional ? " (اختياري)" : ""}
+        <input
+          name={label}
+          list={label === "اسم التحليل" ? "lab-options" : undefined}
+          readOnly={label === "اسم الدواء" && !!info.med}
+          type={type}
+          dir={type === "text" ? "auto" : "ltr"}
+          defaultValue={value}
+          required={!optional}
+          aria-invalid={issue ? true : undefined}
+          aria-describedby={issue ? "error-" + key : undefined}
+          onInput={(e) => {
+            e.currentTarget.setCustomValidity("");
+            if (key)
+              setIssues((prev) => ({
+                ...prev,
+                [key]: undefined,
+                systolic: key === "pulse" ? prev.systolic : undefined,
+              }));
+          }}
+          pattern={type === "text" ? ".*\\S.*" : undefined}
+          inputMode={
+            type === "number"
+              ? ["الانقباضي", "الانبساطي", "النبض"].includes(label)
+                ? "numeric"
+                : "decimal"
+              : undefined
+          }
+          min={
+            type === "number"
+              ? [
+                  "السعرات",
+                  "البروتين",
+                  "الكربوهيدرات",
+                  "الدهون",
+                  "الخطوات",
+                ].includes(label)
+                ? 0
+                : 0.01
+              : undefined
+          }
+          step={
+            type === "number" ? (label === "الخطوات" ? 1 : "any") : undefined
+          }
+          max={max}
+        />
+        {issue && (
+          <small id={"error-" + key} className="field-error" role="alert">
+            {issue}
+          </small>
+        )}
+      </label>
+    );
+  };
   const num = (
     label: string,
     value?: number,
@@ -240,10 +281,26 @@ export function Form({
           {num("النبض", bp?.pulse, "bpm")}
           {num("الأكسجين", bp?.oxygenPercent, "%", true, 100)}
         </div>
-        {select(
-          "الذراع",
-          ["اليمنى", "اليسرى"],
-          bp && (bp.arm === "left" ? "اليسرى" : "اليمنى"),
+        <label>
+          الذراع (اختياري)
+          <select
+            name="الذراع"
+            value={arm}
+            onChange={(e) => setArm(e.target.value)}
+          >
+            <option value="">الذراع غير محددة</option>
+            <option value="اليمنى">اليمنى</option>
+            <option value="اليسرى">اليسرى</option>
+          </select>
+        </label>
+        {suggestion && !arm && (
+          <button
+            type="button"
+            className="soft"
+            onClick={() => setArm(suggestion === "left" ? "اليسرى" : "اليمنى")}
+          >
+            استخدام آخر ذراع · {suggestion === "left" ? "اليسرى" : "اليمنى"}
+          </button>
         )}
         {field("ظروف القياس", "text", bp?.conditions, true)}
       </>
@@ -547,6 +604,12 @@ export function Form({
     <form
       onInvalid={(event) => {
         const input = event.target as HTMLInputElement;
+        const key = pressureFields[input.name as keyof typeof pressureFields];
+        if (key) {
+          event.preventDefault();
+          setIssues((prev) => ({ ...prev, [key]: "أدخل رقمًا أكبر من صفر" }));
+          return;
+        }
         const message = input.validity.valueMissing
           ? "أكمل الحقول المطلوبة"
           : input.validity.rangeOverflow
@@ -566,6 +629,24 @@ export function Form({
           return;
         }
         const fd = new FormData(e.currentTarget);
+        if (k === "الضغط") {
+          const issues = pressureErrors({
+            systolic: Number(fd.get("الانقباضي")),
+            diastolic: Number(fd.get("الانبساطي")),
+            pulse: Number(fd.get("النبض")),
+          });
+          setIssues(issues);
+          if (Object.keys(issues).length) {
+            const first = Object.entries(pressureFields).find(
+              ([, key]) => issues[key],
+            );
+            if (first)
+              (
+                e.currentTarget.elements.namedItem(first[0]) as HTMLInputElement
+              ).focus();
+            return;
+          }
+        }
         const entries = Array.from(fd.entries())
           .map(([a, b]): [string, string] => [a, String(b).trim()])
           .filter(([, v]) => v);

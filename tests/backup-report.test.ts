@@ -70,7 +70,7 @@ test("full round trip preserves identifiers, timestamps, photo and history", asy
   await seed();
   const raw = await exportBackup(db);
   const original = JSON.parse(raw);
-  expect(original.appVersion).toBe("1.0.0");
+  expect(original.appVersion).toBe("1.0.1");
   expect(Object.keys(original.stores)).toHaveLength(14);
   const checked = await inspectBackup(raw);
   await db.create("water_logs", { ml: 500, drankAt: event });
@@ -285,4 +285,76 @@ test("creation date uses Riyadh midnight independently of a historical period", 
   } finally {
     vi.useRealTimers();
   }
+});
+test("appVersion is descriptive but included in the authenticated backup body", async () => {
+  await seed();
+  const { checksum, ...body } = JSON.parse(await exportBackup(db));
+  body.appVersion = "1.0.0";
+  await expect(
+    inspectBackup(JSON.stringify({ ...body, checksum })),
+  ).rejects.toThrow();
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(body)),
+  );
+  const valid = JSON.stringify({
+    ...body,
+    checksum: Buffer.from(digest).toString("hex"),
+  });
+  expect((await inspectBackup(valid)).appVersion).toBe("1.0.0");
+  await expect(
+    inspectBackup(JSON.stringify({ ...body, format: 2 })),
+  ).rejects.toThrow();
+});
+test("arm is optional on new and restored records; invalid pressure and pulse cannot overwrite a reading", async () => {
+  const input = {
+    systolic: 120,
+    diastolic: 80,
+    pulse: 70,
+    pressureUnit: "mmHg" as const,
+    measuredAt: event,
+  };
+  const saved = await db.create("blood_pressure_records", input);
+  for (const changes of [
+    { systolic: 80 },
+    { systolic: 70 },
+    { diastolic: 0 },
+    { pulse: -1 },
+    { pulse: Number.NaN },
+    { pulse: Infinity },
+  ]) {
+    await expect(
+      db.create("blood_pressure_records", { ...input, ...changes }),
+    ).rejects.toThrow();
+    await expect(
+      db.update("blood_pressure_records", saved.id, { ...input, ...changes }),
+    ).rejects.toThrow();
+  }
+  expect(await db.get("blood_pressure_records", saved.id)).toEqual(saved);
+  const checked = await inspectBackup(await exportBackup(db));
+  await db.update("blood_pressure_records", saved.id, {
+    ...input,
+    arm: "right",
+  });
+  await checked.restore(db);
+  expect(
+    (await db.get("blood_pressure_records", saved.id))?.arm,
+  ).toBeUndefined();
+  const data: Data = {
+    bp: await db.list("blood_pressure_records"),
+    weights: [],
+    meds: [],
+    logs: [],
+    changes: [],
+    fasts: [],
+    extra: [],
+  };
+  const report = buildReport(data, {
+    type: "تقرير",
+    selection: [sections[0]!],
+    range: { start: date, end: date },
+    anonymous: true,
+  });
+  expect(markdown(report)).toContain("120/80 mmHg");
+  expect(markdown(report)).toContain("الذراع غير محددة");
 });

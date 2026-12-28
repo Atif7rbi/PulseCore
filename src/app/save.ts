@@ -173,7 +173,12 @@ export async function save(
         diastolic: num("الانبساطي"),
         pulse: num("النبض"),
         oxygenPercent: num("الأكسجين"),
-        arm: text("الذراع") === "اليمنى" ? "right" : "left",
+        arm:
+          text("الذراع") === "اليمنى"
+            ? "right"
+            : text("الذراع") === "اليسرى"
+              ? "left"
+              : undefined,
         pressureUnit: "mmHg",
         measuredAt: instant("التسجيل", r?.measuredAt),
         conditions: text("ظروف القياس") || undefined,

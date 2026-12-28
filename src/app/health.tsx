@@ -12,10 +12,9 @@ import {
 } from "lucide-react";
 import { useApp } from "./model";
 import { daily, compareLabs, weekStart } from "./history";
-import { demo, day, date, kilos, number } from "./data";
+import { demo, day, date, kilos, number, armLabel } from "./data";
 import { Chart, Glyph, Tabs, Row, Empty, Add } from "./ui";
 import type { BloodPressure } from "../db/models";
-const arm = (r: BloodPressure) => (r.arm === "left" ? "اليسرى" : "اليمنى");
 export function Pressure() {
   const { bp, b, stamp, edit, go } = useApp();
   const readings = bp.slice(0, 14).reverse();
@@ -60,7 +59,7 @@ export function Pressure() {
       </div>
       <small className="meta">
         {b
-          ? stamp(b.measuredAt) + "   ·   الذراع " + arm(b)
+          ? stamp(b.measuredAt) + "   ·   " + armLabel(b.arm)
           : "ابدأ بتسجيل أول قياس للضغط والنبض"}
       </small>
     </section>
@@ -293,7 +292,7 @@ export function Health() {
               <>
                 <Row
                   title="متوسط الضغط"
-                  end={<bdi>{avgBP(recent)} mmHg</bdi>}
+                  end={<bdi dir="ltr">{avgBP(recent)} mmHg</bdi>}
                 />
                 <Row
                   title="متوسط النبض"
@@ -303,7 +302,11 @@ export function Health() {
                   <Row
                     key={a}
                     title={"الذراع " + (a === "left" ? "اليسرى" : "اليمنى")}
-                    end={<bdi>{avgBP(recent.filter((x) => x.arm === a))}</bdi>}
+                    end={
+                      <bdi dir="ltr">
+                        {avgBP(recent.filter((x) => x.arm === a))}
+                      </bdi>
+                    }
                   />
                 ))}
               </>
@@ -334,15 +337,19 @@ export function Health() {
               <Row
                 key={r.id}
                 title={
-                  "weight" in r
-                    ? r.weight + " " + r.unit
-                    : r.systolic + " / " + r.diastolic + " mmHg"
+                  "weight" in r ? (
+                    r.weight + " " + r.unit
+                  ) : (
+                    <bdi dir="ltr">
+                      {r.systolic} / {r.diastolic} mmHg
+                    </bdi>
+                  )
                 }
                 info={
                   stamp(r.measuredAt) +
-                  ("arm" in r
+                  ("systolic" in r
                     ? " · " +
-                      arm(r) +
+                      armLabel(r.arm) +
                       " · " +
                       r.pulse +
                       " bpm" +

@@ -198,7 +198,7 @@ export function Reports() {
             </button>
           ))}
         </div>
-        <Toggle label="إزالة بيانات الهوية" on={anon} set={hide} />
+        <Toggle label="إخفاء الاسم وتاريخ الميلاد" on={anon} set={hide} />
         <small>تُستبعد الصور دائمًا. {warning}</small>
       </section>
       <button
@@ -237,7 +237,18 @@ export function Reports() {
                         part.rows.map((row, n) => (
                           <div key={n} className="report-row">
                             <small dir="ltr">{row.date}</small>
-                            <span>{row.details}</span>
+                            <span>
+                              {row.details.split(" · ").map((part, index) => (
+                                <span key={index}>
+                                  {index > 0 && " · "}
+                                  {part.endsWith(" mmHg") ? (
+                                    <bdi dir="ltr">{part}</bdi>
+                                  ) : (
+                                    part
+                                  )}
+                                </span>
+                              ))}
+                            </span>
                           </div>
                         ))
                       ) : (

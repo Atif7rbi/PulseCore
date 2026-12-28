@@ -2,6 +2,7 @@ import { canMarkMissed, prescriptionAt } from "./occurrences";
 import Dexie from "dexie";
 import {
   fields,
+  pressureErrors,
   utc,
   type RecordsByStore as Rows,
   type Prescription,
@@ -168,6 +169,10 @@ export class LocalRecords {
   }
   private make<K extends Store>(key: K, input: Input<K>, old?: Rows[K]) {
     const data = fields[key].parse(input);
+    if ("systolic" in data) {
+      const message = Object.values(pressureErrors(data))[0];
+      if (message) throw new StorageError(message);
+    }
     const stamp = now();
     return {
       // Undefined form values are omissions, never instructions to erase.

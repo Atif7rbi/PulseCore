@@ -124,9 +124,10 @@ export function Backup() {
         </>
       ) : restore ? (
         <>
-          <label>
-            ملف النسخة
+          <label className="backup-picker soft">
+            اختيار ملف النسخة
             <input
+              className="sr-only"
               type="file"
               accept=".json,application/json"
               disabled={busy}
@@ -136,6 +137,9 @@ export function Backup() {
               }}
             />
           </label>
+          <small aria-live="polite">
+            {file ? <bdi>{file.name}</bdi> : "لم يُختر ملف بعد"}
+          </small>
           <label>
             كلمة المرور للنسخ المشفّرة
             <input
@@ -151,7 +155,8 @@ export function Backup() {
         <>
           <p>تشمل النسخة جميع السجلات والصور والإعدادات والسجلات المحذوفة.</p>
           <small>
-            يُسجّل وقت بدء التنزيل، ويُرجى التحقق من حفظ الملف في المتصفح.
+            يُسجّل وقت بدء التنزيل. إذا ظهرت معاينة على iPhone، اختر «مشاركة ← حفظ
+            في الملفات» وتحقّق من حفظ النسخة.
           </small>
           <Toggle
             label="تشفير النسخة بكلمة مرور"

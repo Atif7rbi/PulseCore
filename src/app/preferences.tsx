@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { version } from "../../package.json";
 import {
   ArrowUp,
   ArrowDown,
@@ -165,6 +166,12 @@ export function Settings() {
         />
         <small>يمكنك حماية النسخة بكلمة مرور. التقارير الصحية غير مشفّرة.</small>
         {!demo && (
+          <p className="notice">
+            مسح بيانات الموقع في Safari قد يحذف سجلاتك وإعداداتك من هذا الجهاز.
+            احفظ نسخة احتياطية في الملفات قبل المسح.
+          </p>
+        )}
+        {!demo && (
           <button className="soft" onClick={() => open("نسخة احتياطية")}>
             تصدير نسخة JSON
           </button>
@@ -175,7 +182,7 @@ export function Settings() {
           </button>
         )}
       </section>
-      <small>PulseCore · V1.0</small>
+      <small>PulseCore · V{version}</small>
     </>
   );
 }
