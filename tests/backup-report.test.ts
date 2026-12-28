@@ -322,6 +322,8 @@ test("arm is optional on new and restored records; invalid pressure and pulse ca
     { pulse: -1 },
     { pulse: Number.NaN },
     { pulse: Infinity },
+    { pulse: 301 },
+    { pulse: 5000 },
   ]) {
     await expect(
       db.create("blood_pressure_records", { ...input, ...changes }),

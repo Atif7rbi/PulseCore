@@ -4,6 +4,7 @@ import {
   labCategories,
   injectionSites,
   pressureErrors,
+  maxPulse,
 } from "../db/models";
 import { useState, useEffect, type ReactNode } from "react";
 import { day, wall, elapsed, type Data } from "./data";
@@ -278,7 +279,7 @@ export function Form({
           {num("الانبساطي", bp?.diastolic, "mmHg")}
         </div>
         <div className="pair">
-          {num("النبض", bp?.pulse, "bpm")}
+          {num("النبض", bp?.pulse, "bpm", false, maxPulse)}
           {num("الأكسجين", bp?.oxygenPercent, "%", true, 100)}
         </div>
         <label>
@@ -607,7 +608,11 @@ export function Form({
         const key = pressureFields[input.name as keyof typeof pressureFields];
         if (key) {
           event.preventDefault();
-          setIssues((prev) => ({ ...prev, [key]: "أدخل رقمًا أكبر من صفر" }));
+          const message = pressureErrors({ [key]: input.valueAsNumber })[key];
+          setIssues((prev) => ({
+            ...prev,
+            [key]: message ?? "أدخل رقمًا أكبر من صفر",
+          }));
           return;
         }
         const message = input.validity.valueMissing

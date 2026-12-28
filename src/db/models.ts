@@ -209,6 +209,7 @@ export interface Metadata {
 }
 export interface Profile extends Metadata, z.infer<typeof fields.profile> {}
 // Historical backups are validated structurally. Only new writes require ordered readings.
+export const maxPulse = 300;
 export function pressureErrors(values: {
   systolic?: number;
   diastolic?: number;
@@ -220,6 +221,8 @@ export function pressureErrors(values: {
     if (value === undefined || !Number.isFinite(value) || value <= 0)
       errors[field] = "أدخل رقمًا أكبر من صفر";
   }
+  if (values.pulse !== undefined && values.pulse > maxPulse)
+    errors.pulse = "أدخل نبضًا لا يتجاوز " + maxPulse + " نبضة في الدقيقة";
   if (
     !errors.systolic &&
     !errors.diastolic &&

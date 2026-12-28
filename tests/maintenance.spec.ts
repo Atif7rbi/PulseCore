@@ -48,6 +48,10 @@ test("pressure direction, deliberate arm choice and general versus arm averages"
   await field("النبض").fill("0");
   await click(p, "حفظ");
   await expect(p.locator("#error-pulse")).toContainText("أكبر من صفر");
+  await field("النبض").fill("5000");
+  await click(p, "حفظ");
+  await expect(p.locator("#error-pulse")).toContainText("300");
+  await expect(field("النبض")).toHaveAttribute("aria-invalid", "true");
   await field("النبض").fill("72");
   await expect(field("الذراع")).toHaveValue("");
   await shot(p, "arm-option");
@@ -73,6 +77,10 @@ test("pressure direction, deliberate arm choice and general versus arm averages"
   await shot(p, "averages-history");
   await record.click();
   await expect(field("الذراع")).toHaveValue("");
+  await field("النبض").fill("5000");
+  await click(p, "حفظ");
+  await expect(p.locator("#error-pulse")).toContainText("300");
+  await field("النبض").fill("72");
   await field("الانبساطي").fill("145");
   await click(p, "حفظ");
   await expect(p.locator("#error-systolic")).toBeVisible();
