@@ -74,14 +74,15 @@ const input = z.strictObject({
   hidden: z.boolean(),
   jobs: z.array(job).max(2048),
 });
-type Subscription = z.infer<typeof subscription>;
+export type Subscription = z.infer<typeof subscription>;
 type Device = {
   id: string;
   subscription: string;
   hidden: number;
   jobs: string;
 };
-const hash = (key: string) => createHash("sha256").update(key).digest("hex");
+export const hash = (key: string) =>
+  createHash("sha256").update(key).digest("hex");
 export function matches(a: string, b: string) {
   return (
     !!a && !!b && timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)))
@@ -99,7 +100,7 @@ export function payload(job: Job, hidden: boolean) {
   });
 }
 export class Scheduler {
-  private db: DatabaseSync;
+  protected db: DatabaseSync;
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA busy_timeout=3000;
@@ -110,7 +111,7 @@ export class Scheduler {
   close() {
     this.db.close();
   }
-  private transaction<T>(fn: () => T) {
+  protected transaction<T>(fn: () => T) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = fn();
@@ -165,6 +166,7 @@ export class Scheduler {
   async tick(
     now: number,
     send: (sub: Subscription, body: string) => Promise<unknown>,
+    target?: { id: string; at: number; kind: PushKind },
   ) {
     const pending = this.transaction(() => {
       const queue: {
@@ -178,11 +180,15 @@ export class Scheduler {
       for (const device of this.db
         .prepare("SELECT * FROM devices")
         .all() as Device[]) {
+        if (target && device.id !== target.id) continue;
         const jobs = JSON.parse(device.jobs) as Job[];
         const future: Job[] = [];
         const due: Job[] = [];
         for (const j of jobs) {
-          if (j.at > now) {
+          if (
+            j.at > now ||
+            (target && (j.kind !== target.kind || j.at !== target.at))
+          ) {
             future.push(j);
             continue;
           }
@@ -252,6 +258,7 @@ export async function api(
   publicKey: string,
   enroll: boolean,
   pairing = false,
+  sync?: (id: string) => Promise<void>,
 ) {
   const done = (code: number, body = "") => {
     res.writeHead(code, {
@@ -271,6 +278,7 @@ export async function api(
   if (!token) return done(401);
   if (req.method === "DELETE") {
     db.cancel(token);
+    if (sync) await sync(hash(token));
     return done(204);
   }
   if (req.headers["content-type"] !== "application/json") return done(415);
@@ -289,6 +297,7 @@ export async function api(
       )
     )
       return done(403);
+    if (sync) await sync(hash(token));
     return done(204);
   } catch (e) {
     return done(
