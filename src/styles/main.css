@@ -1015,6 +1015,7 @@ input[aria-invalid="true"] {
   font-size: 13px;
   white-space: nowrap;
 }
+.pressure-badge[data-level="مرتفع جدًا"],
 .pressure-badge[data-level="مرتفع"] {
   background: #ffe6e9;
   color: #932039;
@@ -1022,6 +1023,36 @@ input[aria-invalid="true"] {
 .pressure-badge[data-level="منخفض"] {
   background: var(--soft);
   color: var(--ink);
+}
+.pressure-badge[data-level="مرتفع جدًا"],
+.measurement-alert {
+  background: #ffe6e9;
+  color: #932039;
+  font-weight: 700;
+}
+.measurement-alert {
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+.pressure-comparison {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.pressure-comparison .pair > div {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  text-align: center;
+}
+.pressure-comparison .pair bdi {
+  font-size: 22px;
+  font-weight: 600;
+}
+.compare-toggle {
+  font-size: 15px;
+}
+.row strong:has(.pressure-badge) {
+  flex-wrap: wrap;
 }
 .pressure-guide summary {
   padding-block: 10px;

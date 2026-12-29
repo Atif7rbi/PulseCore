@@ -1,5 +1,12 @@
 import type { Data, Extra } from "./data";
 import { day, wall, kilos, number, elapsed, armLabel } from "./time";
+import { validWeight } from "../db/models";
+import {
+  pressureLabel,
+  pressureNotes,
+  pressureSeries,
+  excluded,
+} from "./measurements";
 import { compareLabs } from "./history";
 
 export const sections = [
@@ -121,31 +128,49 @@ function makeBlock(data: Data, title: string, range: Range): Block {
         b.measuredAt,
         join(
           b.systolic + "/" + b.diastolic + " mmHg",
+          pressureLabel(b),
           b.pulse + " bpm",
           armLabel(b.arm),
           b.oxygenPercent === undefined
             ? undefined
             : "SpO₂ " + b.oxygenPercent + "%",
+          pressureNotes(b),
           b.conditions,
           b.notes,
         ),
       );
     if (bp.length) {
-      const labels = bp.map((b) => stamp(b.measuredAt));
+      const {
+        pressures,
+        pulses,
+        validOxygen,
+        pressureNote,
+        pulseNote,
+        oxygenNote,
+      } = pressureSeries(bp);
+      for (const note of [pressureNote, pulseNote, oxygenNote])
+        if (note) notes.push(note);
       for (const [key, label, unit] of [
         ["systolic", "الانقباضي", "mmHg"],
         ["diastolic", "الانبساطي", "mmHg"],
         ["pulse", "النبض", "bpm"],
+        ["oxygenPercent", "الأكسجين", "%"],
       ] as const) {
-        const values = bp.map((b) => b[key]);
-        metric("متوسط " + label, mean(values), unit);
+        const selected =
+          key === "pulse"
+            ? pulses
+            : key === "oxygenPercent"
+              ? validOxygen
+              : pressures;
+        const values = selected.map((b) => b[key]!);
+        if (values.length) metric("متوسط " + label, mean(values), unit);
         if (values.length > 1)
-          charts.push({ label: label + " · " + unit, values, labels });
+          charts.push({
+            label: label + " · " + unit,
+            values,
+            labels: selected.map((b) => stamp(b.measuredAt)),
+          });
       }
-      const oxygen = bp.flatMap((b) =>
-        b.oxygenPercent === undefined ? [] : [b.oxygenPercent],
-      );
-      if (oxygen.length) metric("متوسط الأكسجين", mean(oxygen), "%");
     }
   } else if (title === sections[1]) {
     const weights = active(data.weights)
@@ -153,21 +178,28 @@ function makeBlock(data: Data, title: string, range: Range): Block {
       .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
     const h = data.profile?.deletedAt ? undefined : data.profile?.height;
     const height = h ? h.value * (h.unit === "in" ? 0.0254 : 0.01) : undefined;
-    const values = weights.map(kilos);
+    const valid = weights.filter(validWeight);
+    const values = valid.map(kilos);
+    const note = excluded("الوزن", weights.length - valid.length);
+    if (note) notes.push(note);
     for (const w of weights)
       add(
         w.measuredAt,
         join(
           w.weight + " " + w.unit,
           w.waist ? "الخصر " + w.waist.value + " " + w.waist.unit : undefined,
-          height ? "BMI " + number(kilos(w) / height ** 2) : undefined,
+          !validWeight(w)
+            ? "راجع الإدخال"
+            : height
+              ? "BMI " + number(kilos(w) / height ** 2)
+              : undefined,
         ),
       );
-    if (weights.length) {
+    if (valid.length) {
       metric("متوسط الوزن", mean(values), "kg");
       if (height)
         metric("آخر مؤشر كتلة الجسم", values.at(-1)! / height ** 2, "kg/m²");
-      if (weights.length > 1) {
+      if (valid.length > 1) {
         metric(
           "التغير من أول قياس إلى آخر قياس",
           values.at(-1)! - values[0]!,
@@ -176,7 +208,7 @@ function makeBlock(data: Data, title: string, range: Range): Block {
         charts.push({
           label: "الوزن · kg",
           values: values.map(number),
-          labels: weights.map((w) => stamp(w.measuredAt)),
+          labels: valid.map((w) => stamp(w.measuredAt)),
         });
       }
     }

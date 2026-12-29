@@ -16,6 +16,8 @@ import { doseSlots } from "./reminders";
 import { day, elapsed, type Extra as EventRow } from "./data";
 import { Row, Add, Empty, Tabs, Glyph } from "./ui";
 import { Extra } from "./health";
+import { validWeight } from "../db/models";
+import { pressureLabel, pressureNotes } from "./measurements";
 import type { Medication, Prescription } from "../db/models";
 function ActiveTimer({ start, full }: { start: string; full: boolean }) {
   const { stamp } = useApp();
@@ -517,13 +519,15 @@ export function Timeline({ full = false }: { full?: boolean }) {
       time: x.measuredAt,
       kind: "الضغط",
       title: "ضغط الدم",
-      value: x.systolic + "/" + x.diastolic + " mmHg",
+      value: x.systolic + "/" + x.diastolic + " mmHg · " + pressureLabel(x),
+      detail: pressureNotes(x),
     })),
     ...data.weights.map((x) => ({
       time: x.measuredAt,
       kind: "الوزن",
       title: "الوزن",
-      value: x.weight + " " + x.unit,
+      value:
+        x.weight + " " + x.unit + (validWeight(x) ? "" : " · راجع الإدخال"),
     })),
     ...data.logs.map((x) => ({
       time: x.takenAt ?? x.scheduledAt,

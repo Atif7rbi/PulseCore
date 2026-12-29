@@ -1,4 +1,4 @@
-import type { Weight } from "../db/models";
+import { toKg, type Weight } from "../db/models";
 export const armLabel = (arm?: "left" | "right") =>
   arm === "left"
     ? "الذراع اليسرى"
@@ -21,8 +21,7 @@ export const date = (v: string) =>
     month: "short",
     day: "numeric",
   });
-export const kg = (w: { value: number; unit: string }) =>
-  w.value * (w.unit === "lb" ? 0.45359237 : 1);
+export const kg = (w: { value: number; unit: string }) => toKg(w.value, w.unit);
 export const kilos = (w: Weight) => kg({ value: w.weight, unit: w.unit });
 export const number = (n: number) => Number(n.toFixed(1));
 export const clock = (t: string, h12: boolean) =>

@@ -5,6 +5,7 @@ import {
   injectionSites,
   pressureErrors,
   pressureLimits,
+  weightError,
 } from "../db/models";
 import { useState, useEffect, type ReactNode } from "react";
 import { day, wall, elapsed, kilos, type Data } from "./data";
@@ -14,6 +15,7 @@ import { useApp } from "./model";
 import { save, remove, weekdays } from "./save";
 import { canMarkMissed } from "../db/occurrences";
 import { StorageError } from "../db/database";
+import { oxygenLabel, pressureLabel } from "./measurements";
 import type {
   BloodPressure,
   Weight,
@@ -43,6 +45,7 @@ export type FormInfo = {
   slot?: { medicationId: string; scheduledAt: string };
   log?: MedicationLog;
   record?: BloodPressure | Weight;
+  compareWith?: BloodPressure;
   details?: string;
   initial?: string;
 };
@@ -110,15 +113,27 @@ export function Form({
   }
   const bp = r && "systolic" in r ? r : undefined,
     w = r && "weight" in r ? r : undefined;
-  const [arm, setArm] = useState(
-    bp?.arm === "left" ? "اليسرى" : bp?.arm === "right" ? "اليمنى" : "",
-  );
+  const savedArm =
+    bp?.arm === "left" ? "اليسرى" : bp?.arm === "right" ? "اليمنى" : "";
+  const fixedArm = info.compareWith
+    ? info.compareWith.arm === "left"
+      ? "اليمنى"
+      : "اليسرى"
+    : bp?.comparisonId
+      ? savedArm
+      : undefined;
+  const [arm, setArm] = useState(fixedArm ?? savedArm);
   const suggestion =
     !bp && k === "الضغط"
       ? data.bp
           .filter((row) => row.arm)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.arm
       : undefined;
+  const [reading, setReading] = useState({
+    systolic: bp?.systolic ?? NaN,
+    diastolic: bp?.diastolic ?? NaN,
+    oxygenPercent: bp?.oxygenPercent,
+  });
   const [issues, setIssues] = useState<ReturnType<typeof pressureErrors>>({});
   const [now, setNow] = useState(Date.now);
   const canMiss = !info.slot || canMarkMissed(info.slot.scheduledAt, now);
@@ -151,7 +166,12 @@ export function Form({
     max?: number,
   ) => {
     const key = pressureFields[label as keyof typeof pressureFields];
-    const issue = key && issues[key];
+    const issue =
+      key &&
+      (issues[key] ??
+        (key === "oxygenPercent"
+          ? pressureErrors(reading).oxygenPercent
+          : undefined));
     return (
       <label>
         {label}
@@ -169,6 +189,16 @@ export function Form({
           aria-describedby={issue ? "error-" + key : undefined}
           onInput={(e) => {
             e.currentTarget.setCustomValidity("");
+            if (key && key !== "pulse") {
+              const value = e.currentTarget.valueAsNumber;
+              setReading((prev) => ({
+                ...prev,
+                [key]:
+                  Number.isNaN(value) && key === "oxygenPercent"
+                    ? undefined
+                    : value,
+              }));
+            }
             if (key)
               setIssues((prev) => ({
                 ...prev,
@@ -280,14 +310,35 @@ export function Form({
           {num("الانقباضي", bp?.systolic, "mmHg")}
           {num("الانبساطي", bp?.diastolic, "mmHg")}
         </div>
+        {pressureLabel(reading) === "مرتفع جدًا" && (
+          <p role="alert" className="measurement-alert">
+            مرتفع جدًا · تحقّق من القراءة. إذا صاحبها ألم في الصدر أو ضيق تنفّس،
+            اطلب الطوارئ فورًا.
+          </p>
+        )}
         <div className="pair">
           {num("النبض", bp?.pulse, "bpm")}
           {num("الأكسجين", bp?.oxygenPercent, "%", true)}
         </div>
+        {oxygenLabel(reading.oxygenPercent) === "الأكسجين منخفض" && (
+          <p role="alert" className="measurement-alert">
+            الأكسجين منخفض · تحقّق من القراءة. إذا كنت تعاني صعوبة في التنفّس،
+            اطلب الطوارئ فورًا.
+          </p>
+        )}
+        {info.compareWith && (
+          <small>
+            مقارنة مع {info.compareWith.arm === "right" ? "اليمنى" : "اليسرى"} ·{" "}
+            <bdi dir="ltr">
+              {info.compareWith.systolic}/{info.compareWith.diastolic}
+            </bdi>
+          </small>
+        )}
         <label>
-          الذراع (اختياري)
+          {fixedArm ? "ذراع المقارنة" : "الذراع (اختياري)"}
           <select
             name="الذراع"
+            disabled={!!fixedArm}
             value={arm}
             onChange={(e) => setArm(e.target.value)}
           >
@@ -296,6 +347,7 @@ export function Form({
             <option value="اليسرى">اليسرى</option>
           </select>
         </label>
+
         {suggestion && !arm && (
           <button
             type="button"
@@ -650,6 +702,28 @@ export function Form({
           return;
         }
         const fd = new FormData(e.currentTarget);
+        if (fixedArm) fd.set("الذراع", fixedArm);
+        if (k === "الوزن" || k === "الملف") {
+          for (const name of ["الوزن", "وزن البداية", "الوزن المستهدف"]) {
+            if (!fd.get(name)) continue;
+            if (
+              name === "الوزن المستهدف" &&
+              p?.targetWeight?.value === Number(fd.get(name)) &&
+              p.targetWeight.unit === fd.get("وحدة الوزن")
+            )
+              continue;
+            const message = weightError(
+              Number(fd.get(name)),
+              String(fd.get("وحدة الوزن")),
+            );
+            if (message) {
+              (
+                e.currentTarget.elements.namedItem(name) as HTMLInputElement
+              ).focus();
+              return error(message);
+            }
+          }
+        }
         if (k === "الضغط") {
           const issues = pressureErrors({
             systolic: Number(fd.get("الانقباضي")),

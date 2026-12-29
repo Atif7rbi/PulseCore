@@ -7,6 +7,8 @@ import {
   Scale,
   Activity,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
   Target,
   FlaskConical,
 } from "lucide-react";
@@ -14,12 +16,21 @@ import { useApp } from "./model";
 import { daily, compareLabs, weekStart } from "./history";
 import { demo, day, date, kilos, number, armLabel } from "./data";
 import { Chart, Glyph, Tabs, Row, Empty, Add } from "./ui";
-import { pressureErrors, type BloodPressure } from "../db/models";
-import { homePressure } from "./measurements";
+import {
+  validPressure,
+  validPulse,
+  validWeight,
+  type BloodPressure,
+  type Weight,
+} from "../db/models";
+import {
+  pressureLabel,
+  pressureNotes,
+  pressureSeries,
+  excluded,
+} from "./measurements";
 function PressureBadge({ reading }: { reading: BloodPressure }) {
-  if (Object.keys(pressureErrors(reading)).length)
-    return <span className="pressure-badge">راجع الإدخال</span>;
-  const label = homePressure(reading);
+  const label = pressureLabel(reading);
   return (
     <span className="pressure-badge" data-level={label}>
       {label}
@@ -28,7 +39,17 @@ function PressureBadge({ reading }: { reading: BloodPressure }) {
 }
 export function Pressure() {
   const { bp, b, stamp, edit, go } = useApp();
-  const readings = bp.slice(0, 14).reverse();
+  const readings = bp.filter(validPressure).slice(0, 14).reverse();
+  const [openId, setOpenId] = useState<string>();
+  const other =
+    b?.comparisonId &&
+    bp.find(
+      (x) =>
+        x.comparisonId === b.comparisonId && x.id !== b.id && x.arm !== b.arm,
+    );
+  const expanded = !!other && openId === b?.comparisonId;
+  const pair = b && other ? [b, other] : [];
+  const high = other && pressureLabel(other) === "مرتفع جدًا";
   return (
     <section className="hero">
       <div className="between">
@@ -59,6 +80,20 @@ export function Pressure() {
             <small dir="ltr">mmHg</small>
             {b && <PressureBadge reading={b} />}
           </div>
+          {other && (
+            <button
+              className="link compare-toggle"
+              aria-expanded={expanded}
+              onClick={() => setOpenId(expanded ? undefined : b?.comparisonId)}
+            >
+              {expanded ? "إخفاء المقارنة" : "مقارنة"}
+              {expanded ? (
+                <ChevronUp aria-hidden />
+              ) : (
+                <ChevronDown aria-hidden />
+              )}
+            </button>
+          )}
         </div>
         {b && (
           <div className="trend">
@@ -71,6 +106,61 @@ export function Pressure() {
           </div>
         )}
       </div>
+      {high && (
+        <small className="measurement-alert" role="alert">
+          {armLabel(other.arm)} ·{" "}
+          <bdi dir="ltr">
+            {other.systolic}/{other.diastolic}
+          </bdi>{" "}
+          · مرتفع جدًا
+        </small>
+      )}
+      {b && pressureNotes(b) && (
+        <small className="measurement-alert">{pressureNotes(b)}</small>
+      )}
+      {expanded && (
+        <div className="pressure-comparison">
+          <div className="pair">
+            {(["right", "left"] as const).map((arm) => {
+              const row = pair.find((x) => x.arm === arm)!;
+              return (
+                <div key={arm}>
+                  <strong>{arm === "right" ? "اليمنى" : "اليسرى"}</strong>
+                  <bdi dir="ltr">
+                    {row.systolic}/{row.diastolic}
+                  </bdi>
+                  <small>{stamp(row.measuredAt)}</small>
+                  <PressureBadge reading={row} />
+                  {pressureNotes(row) && <small>{pressureNotes(row)}</small>}
+                </div>
+              );
+            })}
+          </div>
+          <Row
+            title="متوسط القراءتين"
+            end={
+              <bdi dir="ltr">
+                {pair.every(validPressure) ? avgBP(pair) : "—"} mmHg
+              </bdi>
+            }
+          />
+          {!pair.every(validPressure) && (
+            <small>
+              راجع الإدخال · لا يمكن حساب المتوسط مع قراءة غير صالحة
+            </small>
+          )}
+        </div>
+      )}
+      {b?.arm && !b.comparisonId && validPressure(b) && (
+        <button
+          className="link"
+          onClick={() =>
+            edit("الضغط", { compareWith: b, details: "إضافة قراءة للمقارنة" })
+          }
+        >
+          إضافة قراءة للمقارنة · {b.arm === "right" ? "اليسرى" : "اليمنى"}
+        </button>
+      )}
       <small className="meta">
         {b
           ? stamp(b.measuredAt) + "   ·   " + armLabel(b.arm)
@@ -88,14 +178,15 @@ function Delta({ n }: { n?: number }) {
   ) : null;
 }
 export function Pair() {
-  const { bp, b, weights, w, current, unit, convert, stamp, go } = useApp();
+  const { bp, validWeights, w, current, unit, convert, stamp, go } = useApp();
+  const pulses = bp.filter(validPulse);
   return (
     <div className="pair">
       {[true, false].map((pulse) => {
-        const item = pulse ? b : w;
+        const item = pulse ? pulses[0] : w;
         const values = pulse
-          ? bp.slice(0, 12).map((x) => x.pulse)
-          : weights.slice(0, 10).map((x) => convert(kilos(x)));
+          ? pulses.slice(0, 12).map((x) => x.pulse)
+          : validWeights.slice(0, 10).map((x) => convert(kilos(x)));
         const title = pulse ? "النبض" : "الوزن";
         return (
           <button
@@ -113,7 +204,11 @@ export function Pair() {
               />
             </div>
             <div className="value" dir="ltr">
-              {pulse ? (b?.pulse ?? "—") : current ? convert(current) : "—"}{" "}
+              {pulse
+                ? (pulses[0]?.pulse ?? "—")
+                : current
+                  ? convert(current)
+                  : "—"}{" "}
               <small>{pulse ? "bpm" : unit}</small>
             </div>
             <Chart mini label={title} values={values.reverse()} />
@@ -134,7 +229,7 @@ export function Goals({ full = false }: { full?: boolean }) {
     change,
     percent,
     remaining,
-    weights,
+    validWeights: weights,
     base,
     bmi,
     p,
@@ -258,7 +353,8 @@ const avgBP = (xs: BloodPressure[]) =>
       average(xs.map((r) => r.diastolic))
     : "—";
 export function Health() {
-  const { bp, weights, edit, go, tab, stamp, convert, unit } = useApp();
+  const { bp, weights, validWeights, edit, go, tab, stamp, convert, unit } =
+    useApp();
   const [period, set] = useState("أسبوع"),
     [measure, choose] = useState("الانقباضي");
   const kind = tab || "الضغط",
@@ -266,15 +362,37 @@ export function Health() {
     days = period === "أسبوع" ? 7 : 30;
   const age = (t: string) =>
     (Date.parse(day()) - Date.parse(day(t))) / 86400000;
-  const rows = (pressure ? bp : weights)
-    .filter((r) => age(r.measuredAt) >= 0 && age(r.measuredAt) < days)
-    .reverse();
-  const recent = bp.filter(
-    (x) => age(x.measuredAt) >= 0 && age(x.measuredAt) < days,
-  );
+  const inPeriod = (x: { measuredAt: string }) =>
+    age(x.measuredAt) >= 0 && age(x.measuredAt) < days;
+  const recent = bp.filter(inPeriod);
+  const rows = weights.filter(inPeriod).reverse();
+  const {
+    pressures,
+    pulses,
+    oxygen,
+    validOxygen,
+    pressureNote,
+    pulseNote,
+    oxygenNote,
+  } = pressureSeries(recent);
+  const series = {
+    الانقباضي: pressures,
+    الانبساطي: pressures,
+    النبض: pulses,
+    الأكسجين: validOxygen,
+  };
+  const chartRows = pressure
+    ? [...series[measure as keyof typeof series]].reverse()
+    : rows.filter(validWeight);
+  const chartValue = (row: BloodPressure | Weight) => {
+    if ("weight" in row) return convert(kilos(row));
+    if (measure === "النبض") return row.pulse;
+    if (measure === "الأكسجين") return row.oxygenPercent!;
+    return measure === "الانقباضي" ? row.systolic : row.diastolic;
+  };
   const mean = (from: number) =>
     average(
-      weights
+      validWeights
         .filter(
           (x) => age(x.measuredAt) >= from && age(x.measuredAt) < from + days,
         )
@@ -299,7 +417,7 @@ export function Health() {
                 title="آخر نبض"
                 icon={Activity}
                 tone="rose"
-                end={<bdi>{bp[0]?.pulse ?? "—"} bpm</bdi>}
+                end={<bdi>{bp.find(validPulse)?.pulse ?? "—"} bpm</bdi>}
               />
             </>
           ) : (
@@ -315,39 +433,40 @@ export function Health() {
             </div>
             {pressure && (
               <Tabs
-                items={["الانقباضي", "الانبساطي", "النبض"]}
+                items={["الانقباضي", "الانبساطي", "النبض", "الأكسجين"]}
                 value={measure}
                 set={choose}
               />
             )}
             <Chart
               key={measure + period}
-              label={pressure ? measure : unit}
-              values={rows.map((r) =>
-                "weight" in r
-                  ? convert(kilos(r))
-                  : measure === "النبض"
-                    ? r.pulse
-                    : measure === "الانقباضي"
-                      ? r.systolic
-                      : r.diastolic,
-              )}
-              labels={rows.map((r) => date(r.measuredAt))}
+              label={
+                pressure
+                  ? measure === "الأكسجين"
+                    ? "الأكسجين · %"
+                    : measure
+                  : unit
+              }
+              values={chartRows.map(chartValue)}
+              labels={chartRows.map((r) => date(r.measuredAt))}
             />
             {pressure ? (
               <>
                 <details className="pressure-guide">
                   <summary>كيف تُصنّف القراءة؟</summary>
                   <small>
-                    وفق NHS لقياس الضغط المنزلي لدى البالغين. تُصنّف القراءة
-                    مرتفعة عند 135 انقباضيًا أو 85 انبساطيًا فأكثر. إذا لم يتحقق
-                    الارتفاع، تُصنّف منخفضة دون 90 أو 60، وطبيعية فيما بينهما.
-                    الشارة تصف القراءة وحدها ولا تشخّص حالة.
+                    شارة «مرتفع جدًا» للقراءة الفردية عند 180 انقباضيًا أو 120
+                    انبساطيًا فأكثر. إذا صاحبها ألم في الصدر أو ضيق تنفّس، اطلب
+                    الطوارئ فورًا. وفق NHS لقياس الضغط المنزلي لدى البالغين. تُصنّف
+                    القراءة مرتفعة عند 135 انقباضيًا أو 85 انبساطيًا فأكثر. إذا لم
+                    يتحقق الارتفاع، تُصنّف منخفضة دون 90 أو 60، وطبيعية فيما
+                    بينهما. الشارة تصف القراءة وحدها ولا تشخّص حالة.
                   </small>
                   <small>
                     حدود الإدخال للتحقق من الأخطاء فقط. الانقباضي 50–300
                     والانبساطي 30–200 mmHg، والنبض 20–300 في الدقيقة والأكسجين
-                    1–100٪.
+                    70–100٪، وهو نطاق تقييم دقة أجهزة قياس التأكسج. دون 95٪ يظهر
+                    تنبيه انخفاض. راجع القراءة إذا خرجت عن النطاق.
                   </small>
                   <a
                     href="https://www.nhs.uk/conditions/high-blood-pressure/"
@@ -366,19 +485,35 @@ export function Health() {
                 </details>
                 <Row
                   title="متوسط الضغط"
-                  end={<bdi dir="ltr">{avgBP(recent)} mmHg</bdi>}
+                  info={pressureNote}
+                  end={<bdi dir="ltr">{avgBP(pressures)} mmHg</bdi>}
                 />
                 <Row
                   title="متوسط النبض"
-                  end={<bdi>{average(recent.map((x) => x.pulse))} bpm</bdi>}
+                  info={pulseNote}
+                  end={<bdi>{average(pulses.map((x) => x.pulse))} bpm</bdi>}
                 />
+                {oxygen.length > 0 && (
+                  <Row
+                    title="متوسط الأكسجين"
+                    info={oxygenNote}
+                    end={
+                      <bdi>
+                        {validOxygen.length
+                          ? average(validOxygen.map((x) => x.oxygenPercent!)) +
+                            "%"
+                          : "—"}
+                      </bdi>
+                    }
+                  />
+                )}
                 {(["left", "right"] as const).map((a) => (
                   <Row
                     key={a}
                     title={"الذراع " + (a === "left" ? "اليسرى" : "اليمنى")}
                     end={
                       <bdi dir="ltr">
-                        {avgBP(recent.filter((x) => x.arm === a))}
+                        {avgBP(pressures.filter((x) => x.arm === a))}
                       </bdi>
                     }
                   />
@@ -386,8 +521,13 @@ export function Health() {
               </>
             ) : (
               <>
+                <small>
+                  نطاق الإدخال للبالغين 10–700 كجم أو ما يعادله بالرطل. حدود
+                  واسعة لرصد أخطاء الوحدة والأصفار الزائدة، وليست نطاقًا صحيًا.
+                </small>
                 <Row
                   title="متوسط الفترة"
+                  info={excluded("الوزن", rows.length - chartRows.length)}
                   end={
                     <bdi>
                       {mean(0)} {unit}
@@ -396,6 +536,15 @@ export function Health() {
                 />
                 <Row
                   title="الفترة السابقة"
+                  info={excluded(
+                    "الوزن",
+                    weights.filter(
+                      (x) =>
+                        age(x.measuredAt) >= days &&
+                        age(x.measuredAt) < 2 * days &&
+                        !validWeight(x),
+                    ).length,
+                  )}
                   end={
                     <bdi>
                       {mean(days)} {unit}
@@ -412,7 +561,14 @@ export function Health() {
                 key={r.id}
                 title={
                   "weight" in r ? (
-                    r.weight + " " + r.unit
+                    <>
+                      <bdi>
+                        {r.weight} {r.unit}
+                      </bdi>
+                      {!validWeight(r) && (
+                        <span className="pressure-badge">راجع الإدخال</span>
+                      )}
+                    </>
                   ) : (
                     <>
                       <bdi dir="ltr">
@@ -432,7 +588,8 @@ export function Health() {
                       " bpm" +
                       (r.oxygenPercent
                         ? " · SpO₂ " + r.oxygenPercent + "%"
-                        : "")
+                        : "") +
+                      (pressureNotes(r) ? " · " + pressureNotes(r) : "")
                     : r.waist
                       ? " · الخصر " + r.waist.value + " " + r.waist.unit
                       : "")

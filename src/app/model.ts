@@ -13,6 +13,7 @@ import {
   type Data,
 } from "./data";
 import { LocalRecords } from "../db/database";
+import { validWeight, weightError } from "../db/models";
 import { weightProgress } from "./measurements";
 import { defaultRules } from "./reminders";
 import type { Settings, ReminderRules } from "../db/models";
@@ -324,8 +325,10 @@ export function useModel() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [prefs.theme]);
-  const bp = [...data.bp].sort((a, b) =>
-      b.measuredAt.localeCompare(a.measuredAt),
+  const bp = [...data.bp].sort(
+      (a, b) =>
+        b.measuredAt.localeCompare(a.measuredAt) ||
+        b.createdAt.localeCompare(a.createdAt),
     ),
     weights = [...data.weights].sort(
       (a, b) =>
@@ -334,14 +337,18 @@ export function useModel() {
     );
   const p = data.profile,
     b = bp[0],
-    w = weights[0],
+    validWeights = weights.filter(validWeight),
+    w = validWeights[0],
     unit = prefs.unit,
     convert = (v: number) => number(v * (unit === "lb" ? 1 / 0.45359237 : 1));
   const current = w ? kilos(w) : undefined,
-    base = weights
+    base = validWeights
       .filter((x) => !p?.trackingStart || day(x.measuredAt) >= p.trackingStart)
       .at(-1),
-    target = p?.targetWeight ? kg(p.targetWeight) : undefined;
+    target =
+      p?.targetWeight && !weightError(p.targetWeight.value, p.targetWeight.unit)
+        ? kg(p.targetWeight)
+        : undefined;
   const { progress, change, percent, remaining } = weightProgress(
     base && kilos(base),
     current,
@@ -379,6 +386,7 @@ export function useModel() {
     w,
     bp,
     weights,
+    validWeights,
     current,
     base,
     target,

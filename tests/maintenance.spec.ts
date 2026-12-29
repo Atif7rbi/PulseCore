@@ -14,7 +14,7 @@ async function shot(p: Page, name: string) {
   if (process.env.PC_MAINT_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready);
     await p.screenshot({
-      path: "review/1.0.2/screenshots/" + name + ".png",
+      path: "review/1.0.3/screenshots/" + name + ".png",
       animations: "disabled",
     });
   }
@@ -203,7 +203,7 @@ test("Arabic backup guidance, local file name and restoration of unspecified arm
   await expect(p.getByText("نسخة-تجريبية.json")).toBeVisible();
   await shot(p, "restore-file");
   await click(p, "فحص النسخة");
-  await expect(p.getByText(/التطبيق 1.0.2/)).toBeVisible();
+  await expect(p.getByText(/التطبيق 1.0.3/)).toBeVisible();
   await click(p, "تأكيد استبدال البيانات");
   await expect(p.locator(".hero")).toContainText("الذراع غير محددة");
 });
@@ -560,4 +560,155 @@ test("fasting explanation toggles above the text on both screens", async ({
       await expect(context.locator("small")).toContainText("الكبد");
     }
   }
+});
+
+test("explicit opposite-arm comparison stays collapsed until opened, with no inferred pairs", async ({
+  page: p,
+}) => {
+  await open(p);
+  const enter = async (sys: string, dia: string, time: string) => {
+    await input(p, "الانقباضي").fill(sys);
+    await input(p, "الانبساطي").fill(dia);
+    await input(p, "النبض").fill("72");
+    await input(p, "وقت التسجيل").fill(time);
+  };
+  const compare = p.locator(".compare-toggle");
+  const panel = p.locator(".pressure-comparison");
+  await click(p, "قياس جديد");
+  await enter("136", "86", "10:00");
+  await input(p, "الذراع").selectOption({ label: "اليسرى" });
+  await save(p);
+  await expect(p.locator(".hero .pressure-badge")).toHaveText("مرتفع");
+  await expect(compare).toHaveCount(0);
+  await click(p, "قياس جديد");
+  await enter("126", "82", "10:01");
+  await input(p, "الذراع").selectOption({ label: "اليمنى" });
+  await save(p);
+  await expect(compare).toHaveCount(0);
+  await click(p, "إضافة قراءة للمقارنة · اليسرى");
+  await expect(input(p, "الذراع")).toBeDisabled();
+  await expect(input(p, "الذراع")).toHaveValue("اليسرى");
+  await enter("118", "78", "10:02");
+  await save(p);
+  await expect(compare).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toHaveCount(0);
+  await expect(p.locator(".reading")).toHaveText("118/78");
+  await p.locator(".hero").scrollIntoViewIfNeeded();
+  await shot(p, "comparison-closed");
+  for (const width of [390, 320, 375]) {
+    await p.setViewportSize({ width, height: 844 });
+    await click(p, "مقارنة");
+    await expect(panel.locator("strong")).toHaveText([
+      "اليمنى",
+      "اليسرى",
+      "متوسط القراءتين",
+    ]);
+    await expect(panel.locator("bdi")).toHaveText([
+      "126/82",
+      "118/78",
+      "122 / 80 mmHg",
+    ]);
+    await expect(panel.locator(".pair small").first()).toContainText("10:01");
+    expect(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    if (width === 390) await shot(p, "comparison-open");
+    await click(p, "إخفاء المقارنة");
+    await expect(panel).toHaveCount(0);
+  }
+  await p.reload();
+  await expect(compare).toHaveAttribute("aria-expanded", "false");
+  await click(p, "الصحة");
+  await click(p, "مقارنة");
+  await expect(panel).toContainText("122 / 80");
+  await expect(
+    p.locator(".row").filter({ hasText: "متوسط الضغط" }),
+  ).toContainText("126.7 / 82");
+  await expect(p.locator("button.row").filter({ hasText: "mmHg" })).toHaveCount(
+    3,
+  );
+});
+
+test("pressure and oxygen alerts are immediate, and a severe first reading stays visible with a lower pair average", async ({
+  page: p,
+}) => {
+  await open(p);
+  await click(p, "قياس جديد");
+  await input(p, "الانقباضي").fill("180");
+  await input(p, "الانبساطي").fill("80");
+  const warning = p.locator("dialog .measurement-alert");
+  await expect(warning).toContainText("مرتفع جدًا");
+  await input(p, "الانقباضي").fill("179");
+  await expect(warning).toHaveCount(0);
+  await input(p, "الانبساطي").fill("120");
+  await expect(warning).toContainText("مرتفع جدًا");
+  await input(p, "الانقباضي").fill("220");
+  await input(p, "الانبساطي").fill("130");
+  await input(p, "النبض").fill("72");
+  await input(p, "الأكسجين").fill("1");
+  await expect(p.locator("#error-oxygenPercent")).toContainText("راجع الإدخال");
+  await click(p, "حفظ");
+  await expect(p.locator("dialog")).toBeVisible();
+  await input(p, "الأكسجين").fill("88");
+  await expect(warning.last()).toContainText("الأكسجين منخفض");
+  await input(p, "الذراع").selectOption({ label: "اليمنى" });
+  await input(p, "وقت التسجيل").fill("10:00");
+  await expect(button(p, "حفظ")).toBeEnabled();
+  await shot(p, "severe");
+  await save(p);
+  await expect(p.locator(".hero .pressure-badge")).toHaveText("مرتفع جدًا");
+  await click(p, "إضافة قراءة للمقارنة · اليسرى");
+  await input(p, "الانقباضي").fill("120");
+  await input(p, "الانبساطي").fill("80");
+  await input(p, "النبض").fill("70");
+  await input(p, "وقت التسجيل").fill("10:01");
+  await save(p);
+  const alert = p.locator(".hero [role=alert]");
+  await expect(alert).toContainText("220/130");
+  await expect(alert).toContainText("مرتفع جدًا");
+  await click(p, "مقارنة");
+  await expect(p.locator(".pressure-comparison")).toContainText("170 / 105");
+  await click(p, "إخفاء المقارنة");
+  await expect(alert).toBeVisible();
+  await click(p, "الصحة");
+  await p.getByRole("button", { name: /220 \/ 130/ }).click();
+  await input(p, "الأكسجين").fill("1");
+  await click(p, "حفظ");
+  await expect(p.locator("#error-oxygenPercent")).toBeVisible();
+  await input(p, "الأكسجين").fill("96");
+  await save(p);
+  await expect(
+    p.locator(".row").filter({ hasText: "متوسط الأكسجين" }),
+  ).toContainText("96%");
+});
+
+test("weight entry and edits reject implausible values in both units", async ({
+  page: p,
+}) => {
+  await open(p);
+  await click(p, "تسجيل الوزن");
+  for (const value of ["1", "9000"]) {
+    await input(p, "الوزن").fill(value);
+    await click(p, "حفظ");
+    await expect(p.locator("dialog [role=alert]")).toContainText(
+      "راجع الإدخال",
+    );
+  }
+  await input(p, "وحدة الوزن").selectOption("lb");
+  await input(p, "الوزن").fill("20");
+  await click(p, "حفظ");
+  await expect(p.locator("dialog [role=alert]")).toContainText("راجع الإدخال");
+  await input(p, "الوزن").fill("180");
+  await save(p);
+  await click(p, "الصحة");
+  await click(p, "الوزن");
+  await p.getByRole("button", { name: /180 lb/ }).click();
+  await input(p, "الوزن").fill("1600");
+  await click(p, "حفظ");
+  await expect(p.locator("dialog [role=alert]")).toContainText("راجع الإدخال");
+  await input(p, "الوزن").fill("175");
+  await save(p);
+  await expect(p.getByRole("button", { name: /175 lb/ })).toBeVisible();
 });

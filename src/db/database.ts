@@ -3,6 +3,8 @@ import Dexie from "dexie";
 import {
   fields,
   pressureErrors,
+  weightError,
+  validPressure,
   utc,
   type RecordsByStore as Rows,
   type Prescription,
@@ -174,6 +176,16 @@ export class LocalRecords {
   }
   private make<K extends Store>(key: K, input: Input<K>, old?: Rows[K]) {
     const data = fields[key].parse(input);
+    const weight =
+      "weight" in data
+        ? { value: data.weight, unit: data.unit }
+        : "targetWeight" in input
+          ? input.targetWeight
+          : undefined;
+    if (weight) {
+      const error = weightError(weight.value, weight.unit);
+      if (error) throw new StorageError(error);
+    }
     if ("systolic" in data) {
       const message = Object.values(pressureErrors(data))[0];
       if (message) throw new StorageError(message);
@@ -209,15 +221,50 @@ export class LocalRecords {
         (await this.current(key))
       )
         throw new StorageError("Active record already exists: " + key);
+      if ("comparisonId" in input && input.comparisonId)
+        throw new StorageError("استخدم مسار المقارنة");
       return this.insert(key, input);
     });
   }
   update<K extends Editable>(key: K, id: string, input: Input<K>) {
     return this.atomic(async () => {
       if (key === "profile" || key === "settings") await this.current(key);
-      const row = this.make(key, input, await this.require(key, id));
+      const old = await this.require(key, id);
+      const row = this.make(key, input, old);
+      if (
+        "systolic" in old &&
+        "systolic" in row &&
+        !old.comparisonId &&
+        row.comparisonId
+      )
+        throw new StorageError("استخدم مسار المقارنة");
+      if ("systolic" in old && "systolic" in row && old.comparisonId) {
+        if (row.arm !== old.arm)
+          throw new StorageError("لا يمكن تغيير الذراع في مقارنة مرتبطة");
+        row.comparisonId = old.comparisonId;
+      }
       await this.table(key).put(await this.encodePhoto(key, row));
       return row;
+    });
+  }
+  pairPressure(firstId: string, second: Input<"blood_pressure_records">) {
+    return this.atomic(async () => {
+      const first = await this.require("blood_pressure_records", firstId);
+      if (
+        !first.arm ||
+        !second.arm ||
+        first.arm === second.arm ||
+        first.comparisonId ||
+        !validPressure(first)
+      )
+        throw new StorageError("اختر قراءتين مستقلتين من ذراعين مختلفتين");
+      const comparisonId = crypto.randomUUID();
+      await this.table("blood_pressure_records").put({
+        ...first,
+        comparisonId,
+        updatedAt: now(),
+      });
+      return this.insert("blood_pressure_records", { ...second, comparisonId });
     });
   }
   patchProfile(id: string, input: Input<"profile">, clear: ProfileField[]) {
@@ -240,6 +287,19 @@ export class LocalRecords {
   remove<K extends Editable | "medication_logs">(key: K, id: string) {
     return this.atomic(async () => {
       const row = await this.require(key, id);
+      if ("systolic" in row && row.comparisonId) {
+        const other = (await this.list("blood_pressure_records")).find(
+          (x) => x.id !== id && x.comparisonId === row.comparisonId,
+        );
+        if (other) {
+          delete other.comparisonId;
+          await this.table("blood_pressure_records").put({
+            ...other,
+            updatedAt: now(),
+          });
+        }
+        delete row.comparisonId;
+      }
       if ("activeKey" in row) delete row.activeKey;
       row.updatedAt = row.deletedAt = now();
       await this.table(key).put(await this.encodePhoto(key, row));

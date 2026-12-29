@@ -177,6 +177,14 @@ function validateLinks(stores: Stores) {
     )
       throw invalid();
   }
+  const pairs = new Map<string, Set<string>>();
+  for (const row of stores.blood_pressure_records as Rows["blood_pressure_records"][]) {
+    if (!row.comparisonId) continue;
+    const arms = pairs.get(row.comparisonId) ?? new Set<string>();
+    if (!row.arm || arms.has(row.arm)) throw invalid();
+    arms.add(row.arm);
+    pairs.set(row.comparisonId, arms);
+  }
   const meds = new Map(
     (stores.medications as Rows["medications"][]).map((m) => [m.id, m]),
   );

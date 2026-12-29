@@ -208,7 +208,8 @@ export async function save(
       });
       if (Date.parse(record.measuredAt) > Date.now())
         throw new StorageError("اختر وقتًا حتى اللحظة الحالية");
-      if (r) await db.update("blood_pressure_records", r.id, record);
+      if (info.compareWith) await db.pairPressure(info.compareWith.id, record);
+      else if (r) await db.update("blood_pressure_records", r.id, record);
       else await db.create("blood_pressure_records", record);
     } else if (info.kind === "الوزن") {
       const waist = num("محيط الخصر");

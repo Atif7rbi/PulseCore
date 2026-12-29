@@ -151,6 +151,7 @@ export const fields = {
     pulse: positive,
     oxygenPercent: positive.max(100).optional(),
     arm: z.enum(["left", "right"]).optional(),
+    comparisonId: z.uuid().optional(),
     measuredAt: utc,
     conditions: text.optional(),
     notes: text.optional(),
@@ -213,7 +214,7 @@ export const pressureLimits = {
   systolic: [50, 300],
   diastolic: [30, 200],
   pulse: [20, 300],
-  oxygenPercent: [1, 100],
+  oxygenPercent: [70, 100],
 } as const;
 type PressureField = keyof typeof pressureLimits;
 export function pressureErrors(values: Partial<Record<PressureField, number>>) {
@@ -228,7 +229,12 @@ export function pressureErrors(values: Partial<Record<PressureField, number>>) {
       value < min ||
       value > max
     )
-      errors[field] = "أدخل قيمة بين " + min + " و" + max;
+      errors[field] =
+        (field === "oxygenPercent" ? "راجع الإدخال · " : "") +
+        "أدخل قيمة بين " +
+        min +
+        " و" +
+        max;
   }
   if (
     values.systolic !== undefined &&
@@ -239,6 +245,27 @@ export function pressureErrors(values: Partial<Record<PressureField, number>>) {
   )
     errors.systolic = "يجب أن يكون الانقباضي أعلى من الانبساطي";
   return errors;
+}
+// Entry checks are deliberately separate from the historical backup schema.
+export function toKg(value: number, unit: string) {
+  return unit === "lb" ? value * 0.45359237 : value;
+}
+export function weightError(value: number, unit: string) {
+  const kg = toKg(value, unit);
+  if (!Number.isFinite(kg) || kg < 10 || kg > 700)
+    return "راجع الإدخال · وزن البالغين من 10 إلى 700 كجم أو ما يعادله بالرطل";
+}
+export function validPressure(
+  row: Pick<BloodPressure, "systolic" | "diastolic">,
+) {
+  const errors = pressureErrors(row);
+  return !errors.systolic && !errors.diastolic;
+}
+export function validPulse(row: Pick<BloodPressure, "pulse">) {
+  return !pressureErrors(row).pulse;
+}
+export function validWeight(row: Pick<Weight, "weight" | "unit">) {
+  return !weightError(row.weight, row.unit);
 }
 export interface BloodPressure
   extends Metadata, z.infer<typeof fields.blood_pressure_records> {}

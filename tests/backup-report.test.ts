@@ -70,7 +70,7 @@ test("full round trip preserves identifiers, timestamps, photo and history", asy
   await seed();
   const raw = await exportBackup(db);
   const original = JSON.parse(raw);
-  expect(original.appVersion).toBe("1.0.2");
+  expect(original.appVersion).toBe("1.0.3");
   expect(Object.keys(original.stores)).toHaveLength(14);
   const checked = await inspectBackup(raw);
   await db.create("water_logs", { ml: 500, drankAt: event });
@@ -394,5 +394,208 @@ test("real 1.0.0 plain and encrypted fixtures restore identically, including cor
     });
     expect(updatedAt).toBeDefined();
     expect(deletedAt).toBeUndefined();
+  }
+});
+
+test("legacy values remain visible and each series excludes only its own invalid measurements until correction", async () => {
+  const bp = {
+    systolic: 220,
+    diastolic: 130,
+    pulse: 70,
+    oxygenPercent: 88,
+    pressureUnit: "mmHg",
+    measuredAt: event,
+  } as const;
+  await db.create("blood_pressure_records", bp);
+  const second = await db.create("blood_pressure_records", {
+    ...bp,
+    systolic: 120,
+    diastolic: 80,
+    measuredAt: earlier,
+    oxygenPercent: 98,
+  });
+  const third = await db.create("blood_pressure_records", {
+    ...bp,
+    measuredAt: "2026-03-01T10:00:00.000Z",
+    systolic: 110,
+    diastolic: 75,
+    pulse: 80,
+    oxygenPercent: 99,
+  });
+  const initial = await db.create("weight_records", {
+    weight: 90,
+    unit: "kg",
+    measuredAt: earlier,
+  });
+  await db.create("weight_records", {
+    weight: 80,
+    unit: "kg",
+    measuredAt: event,
+  });
+  const { database, version, exportedAt, stores } = JSON.parse(
+    await exportBackup(db),
+  );
+  stores.blood_pressure_records.find(
+    (r: { id: string }) => r.id === second.id,
+  ).oxygenPercent = 1;
+  Object.assign(
+    stores.blood_pressure_records.find(
+      (r: { id: string }) => r.id === third.id,
+    ),
+    { pulse: 5000, systolic: 4000 },
+  );
+  stores.weight_records.find(
+    (r: { id: string }) => r.id === initial.id,
+  ).weight = 9000;
+  const preview = await inspectBackup(
+    JSON.stringify({ database, version, exportedAt, stores }),
+  );
+  await preview.restore(db);
+  const report = async () =>
+    buildReport(
+      {
+        bp: await db.list("blood_pressure_records"),
+        weights: await db.list("weight_records"),
+        meds: [],
+        logs: [],
+        changes: [],
+        fasts: [],
+        extra: [],
+      },
+      {
+        type: "تقرير",
+        selection: sections.slice(0, 2),
+        range: { start: "", end: date },
+        anonymous: true,
+      },
+    );
+  const old = await report();
+  const [pressure, weight] = old.blocks;
+  expect(pressure!.rows).toHaveLength(3);
+  expect(pressure!.charts.map((c) => c.values)).toEqual([
+    [120, 220],
+    [80, 130],
+    [70, 70],
+    [88, 99],
+  ]);
+  expect(pressure!.charts[0]!.labels).toHaveLength(2);
+  expect(pressure!.metrics.map((m) => m.value)).toEqual([170, 105, 70, 93.5]);
+  expect(pressure!.notes).toHaveLength(3);
+  expect(weight!.charts).toHaveLength(0);
+  expect(weight!.metrics[0]!.value).toBe(80);
+  expect(weight!.notes).toHaveLength(1);
+  expect(markdown(old)).toContain("راجع الإدخال");
+  expect(markdown(old)).toContain("مرتفع جدًا");
+  expect(markdown(old)).toContain("الأكسجين منخفض");
+  expect(markdown(old)).toContain("الأكسجين · قيم مستبعدة: 1");
+  await db.update("blood_pressure_records", second.id, {
+    ...bp,
+    measuredAt: earlier,
+    systolic: 120,
+    diastolic: 80,
+    oxygenPercent: 98,
+  });
+  await db.update("blood_pressure_records", third.id, {
+    ...bp,
+    measuredAt: third.measuredAt,
+    systolic: 110,
+    diastolic: 75,
+    pulse: 80,
+    oxygenPercent: 99,
+  });
+  await db.update("weight_records", initial.id, {
+    weight: 90,
+    unit: "kg",
+    measuredAt: earlier,
+  });
+  const fixed = await report();
+  expect(fixed.blocks[0]!.charts[0]!.values).toEqual([120, 220, 110]);
+  expect(fixed.blocks[0]!.metrics[3]!.value).toBe(95);
+  expect(fixed.blocks[1]!.charts[0]!.values).toEqual([90, 80]);
+  expect(markdown(fixed)).not.toContain("مستبعدة");
+});
+
+test("paired readings are atomic, opposite, original and counted once after backup restoration", async () => {
+  const bp = {
+    systolic: 126,
+    diastolic: 82,
+    pulse: 72,
+    pressureUnit: "mmHg",
+    measuredAt: earlier,
+    arm: "right",
+  } as const;
+  const first = await db.create("blood_pressure_records", bp);
+  await expect(db.pairPressure(first.id, bp)).rejects.toThrow();
+  const other = {
+    ...bp,
+    arm: "left",
+    systolic: 118,
+    diastolic: 78,
+    measuredAt: event,
+  } as const;
+  await expect(
+    db.pairPressure(first.id, { ...other, oxygenPercent: 1 }),
+  ).rejects.toThrow();
+  expect(await db.list("blood_pressure_records")).toEqual([first]);
+  const attempts = await Promise.allSettled([
+    db.pairPressure(first.id, other),
+    db.pairPressure(first.id, other),
+  ]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  const backup = await inspectBackup(await exportBackup(db));
+  await db.clearAll();
+  await backup.restore(db);
+  const rows = await db.list("blood_pressure_records");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.comparisonId).toBeTruthy();
+  expect(rows[1]!.comparisonId).toBe(rows[0]!.comparisonId);
+  expect(rows.find((r) => r.id === first.id)).toMatchObject(bp);
+  const report = buildReport(
+    {
+      bp: rows,
+      weights: [],
+      meds: [],
+      logs: [],
+      changes: [],
+      fasts: [],
+      extra: [],
+    },
+    {
+      type: "تقرير",
+      selection: [sections[0]!],
+      range: { start: "", end: date },
+      anonymous: true,
+    },
+  );
+  expect(report.blocks[0]!.rows).toHaveLength(2);
+  expect(report.blocks[0]!.metrics.map((m) => m.value)).toEqual([122, 80, 72]);
+  await db.update("blood_pressure_records", first.id, { ...bp, pulse: 76 });
+  expect((await db.get("blood_pressure_records", first.id))!.comparisonId).toBe(
+    rows[0]!.comparisonId,
+  );
+  await db.remove("blood_pressure_records", first.id);
+  expect(
+    (await db.list("blood_pressure_records"))[0]!.comparisonId,
+  ).toBeUndefined();
+});
+
+test("adult weight bounds apply to kg and lb on creation and editing", async () => {
+  const valid = { weight: 80, unit: "kg", measuredAt: event } as const;
+  const saved = await db.create("weight_records", valid);
+  for (const unit of ["kg", "lb"] as const) {
+    const factor = unit === "lb" ? 0.45359237 : 1;
+    for (const kg of [1, 9.99, 700.01, 9000]) {
+      const input = { ...valid, unit, weight: kg / factor };
+      await expect(db.create("weight_records", input)).rejects.toThrow();
+      await expect(
+        db.update("weight_records", saved.id, input),
+      ).rejects.toThrow();
+    }
+    for (const kg of [10, 80, 700]) {
+      const input = { ...valid, unit, weight: kg / factor };
+      expect(await db.update("weight_records", saved.id, input)).toMatchObject(
+        input,
+      );
+    }
   }
 });
