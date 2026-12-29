@@ -840,7 +840,7 @@ dialog {
 }
 .date-time {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
   gap: 12px;
 }
 .date-time label {
@@ -850,18 +850,24 @@ dialog {
   margin-bottom: 10px;
 }
 input:is([type="date"], [type="time"]) {
+  -webkit-appearance: none;
+  appearance: none;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   margin: 5px 0 0;
-  padding: 8px 12px;
+  padding: 0 12px;
   height: 48px;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
   direction: ltr;
+  text-align: center;
 }
 input:is([type="date"], [type="time"])::-webkit-date-and-time-value {
+  min-width: 0;
   margin: 0;
-  text-align: left;
+  text-align: center;
 }
 .backup-picker {
   display: flex;
@@ -924,7 +930,10 @@ input[aria-invalid="true"] {
   padding: 12px 0;
   border-block: 1px solid var(--line);
 }
-.fasting-context summary,
+.fasting-context button {
+  justify-self: start;
+  color: var(--accent);
+}
 .fasting-context a {
   display: block;
   color: var(--accent);

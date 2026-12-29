@@ -1,5 +1,13 @@
-import { useState, useEffect } from "react";
-import { BookOpen, Timer, Pill, Clock3, CheckCircle2 } from "lucide-react";
+import { useState, useEffect, useId } from "react";
+import {
+  BookOpen,
+  Timer,
+  Pill,
+  Clock3,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import { topics, rotatingTopic } from "./education";
 import { since, fastingContext } from "./session";
 import { useApp, signs, tones } from "./model";
@@ -11,6 +19,8 @@ import { Extra } from "./health";
 import type { Medication, Prescription } from "../db/models";
 function ActiveTimer({ start, full }: { start: string; full: boolean }) {
   const { stamp } = useApp();
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const [now, set] = useState(Date.now);
   useEffect(() => {
     const t = setInterval(() => set(Date.now()), 1000);
@@ -27,8 +37,16 @@ function ActiveTimer({ start, full }: { start: string; full: boolean }) {
       <div className="fasting-context">
         <strong>ما الذي قد يحدث الآن؟</strong>
         <small>{context}</small>
-        <details>
-          <summary>اقرأ المزيد</summary>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "إخفاء التفاصيل" : "اقرأ المزيد"}
+          {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+        </button>
+        <div id={detailsId} hidden={!expanded}>
           <p>
             هذه فترات تقريبية متداخلة لشرح عمليات عامة. تختلف الاستجابة بحسب
             الوجبة والنشاط والفرد، ولا يقيس العداد مستويات الهرمونات أو
@@ -60,7 +78,7 @@ function ActiveTimer({ start, full }: { start: string; full: boolean }) {
           >
             مراجعة الصيام والالتهام الذاتي
           </a>
-        </details>
+        </div>
       </div>
     </>
   );

@@ -55,12 +55,12 @@ test("manual session recovers independently of meals; hourly cards remain browsa
   await click(p, "نمط الحياة");
   await expect(p.locator(".dial")).toHaveText("01:05:00");
   await expect(p.locator(".fasting-context")).toContainText("الإنسولين");
-  await p.locator(".fasting-context summary").click();
+  await click(p, "اقرأ المزيد");
   await expect(p.locator(".fasting-context")).toContainText(
     "غير مثبت عند البشر",
   );
   await expect(button(p, "إنهاء الصيام")).toBeVisible();
-  await p.locator(".fasting-context summary").click();
+  await click(p, "إخفاء التفاصيل");
   await shot(p, "session");
   await click(p, "تعرّف أكثر");
   await expect(p.locator(".education h2")).toHaveText("تنظيم الجلوكوز");

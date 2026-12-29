@@ -23,6 +23,45 @@ async function save(p: Page) {
   await click(p, "حفظ");
   await expect(p.locator("dialog")).toHaveCount(0);
 }
+async function checkDateTime(
+  p: Page,
+  label: string,
+  date: string,
+  time: string,
+) {
+  const fields = [input(p, "تاريخ " + label), input(p, "وقت " + label)];
+  await expect(fields[0]!).toHaveValue(date);
+  await expect(fields[1]!).toHaveValue(time);
+  await p.setViewportSize({ width: 390, height: 465 });
+  for (const field of fields) {
+    await field.focus();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS("height", "48px");
+    await expect(field).toHaveCSS("margin-top", "5px");
+    await expect(field).toHaveCSS("padding-inline-start", "12px");
+    await expect(field).toHaveCSS("padding-inline-end", "12px");
+    await expect
+      .poll(() =>
+        field.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          const dialog = node.closest("dialog")!;
+          const header = dialog
+            .querySelector("header")!
+            .getBoundingClientRect();
+          const save = dialog.querySelector(".save")!.getBoundingClientRect();
+          return (
+            rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.top >= header.bottom &&
+            rect.bottom <= save.top &&
+            dialog.scrollWidth <= dialog.clientWidth + 1
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+}
 test("pressure direction, deliberate arm choice and general versus arm averages", async ({
   page: p,
 }) => {
@@ -215,7 +254,9 @@ test("pressure and weight forms retain their dates, optional details and compact
       await expect(input(p, "ملاحظات")).toHaveValue("تفاصيل محفوظة");
       await details.locator("summary").click();
     } else await input(p, "الوزن").fill("95");
-    for (const width of [320, 375, 390, 430]) {
+    await input(p, "تاريخ التسجيل").fill("2026-04-05");
+    await input(p, "وقت التسجيل").fill("12:34");
+    for (const width of [320, 375, 390, 414, 430]) {
       await p.setViewportSize({ width, height: 844 });
       const pair = p.locator("dialog .date-time");
       const [date, time] = await pair
@@ -231,7 +272,7 @@ test("pressure and weight forms retain their dates, optional details and compact
       );
       expect(Math.abs(date.width - time.width)).toBeLessThan(1);
       expect(
-        width === 320 ? time.top - date.bottom : date.left - time.right,
+        width < 414 ? time.top - date.bottom : date.left - time.right,
       ).toBeGreaterThanOrEqual(10);
       expect(
         await p
@@ -260,16 +301,22 @@ test("pressure and weight forms retain their dates, optional details and compact
       ).toHaveAttribute("open", "");
       await expect(input(p, "ظروف القياس")).toHaveValue("اختبار");
       await expect(input(p, "ملاحظات")).toHaveValue("تفاصيل محفوظة");
-      await click(p, "إغلاق");
-      await click(p, "الرئيسية");
     } else {
       await click(p, "الصحة");
       await click(p, "الوزن");
       await p.getByRole("button", { name: /95 kg/ }).click();
-      await expect(input(p, "تاريخ التسجيل")).toHaveValue("2026-04-06");
-      await expect(p.locator("dialog .date-time")).toBeVisible();
-      await click(p, "إغلاق");
     }
+    await checkDateTime(p, "التسجيل", "2026-04-05", "12:34");
+    await input(p, "تاريخ التسجيل").fill("2026-04-06");
+    await input(p, "وقت التسجيل").fill("09:15");
+    await save(p);
+    await p
+      .getByRole("button", { name: kind === "الضغط" ? /135 \/ 59/ : /95 kg/ })
+      .click();
+    await expect(input(p, "تاريخ التسجيل")).toHaveValue("2026-04-06");
+    await expect(input(p, "وقت التسجيل")).toHaveValue("09:15");
+    await click(p, "إغلاق");
+    await click(p, "الرئيسية");
   }
 });
 test("initial weight is one measurement and subsequent profile edits keep history", async ({
@@ -454,11 +501,63 @@ test("fasting: correct 22:00 to 20:00 in place and hide guidance outside the ses
   await expect(input(p, "وقت البداية")).toHaveValue("20:00");
   await click(p, "إلغاء");
   await click(p, "إنهاء الصيام");
+  await checkDateTime(p, "البداية", "2026-04-06", "20:00");
+  await checkDateTime(p, "النهاية", "2026-04-07", "00:30");
+  await input(p, "وقت النهاية").fill("00:15");
   await save(p);
   await idle();
   await click(p, "نمط الحياة");
   await idle();
   await expect(p.getByText(/النهاية ·/)).toBeVisible();
+  await p.getByRole("button", { name: /النهاية ·/ }).click();
+  await checkDateTime(p, "البداية", "2026-04-06", "20:00");
+  await checkDateTime(p, "النهاية", "2026-04-07", "00:15");
+  await input(p, "تاريخ النهاية").fill("2026-04-06");
+  await input(p, "وقت النهاية").fill("23:15");
+  await save(p);
+  expect((await sessions())[0]!.endAt).toBe("2026-04-06T20:15:00.000Z");
   await p.reload();
   await idle();
+});
+
+test("fasting explanation toggles above the text on both screens", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 568 });
+  await open(p);
+  await click(p, "بدء الصيام");
+  await input(p, "وقت البداية").fill("10:00");
+  await save(p);
+  const context = p.locator(".fasting-context");
+  const toggle = context.getByRole("button");
+  const text = context.locator("p").first();
+  for (const view of ["الرئيسية", "نمط الحياة"]) {
+    await click(p, view);
+    const timer = p
+      .locator("section")
+      .filter({ has: context })
+      .locator(".value, .dial");
+    for (let i = 0; i < 3; i++) {
+      await expect(toggle).toHaveAccessibleName("اقرأ المزيد");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(toggle.locator(".lucide-chevron-down")).toBeVisible();
+      await expect(text).toBeHidden();
+      await expect(timer).toHaveText("05:00:00");
+      await expect(context.locator("small")).toContainText("الكبد");
+      await toggle.click();
+      await expect(toggle).toHaveAccessibleName("إخفاء التفاصيل");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(toggle.locator(".lucide-chevron-up")).toBeVisible();
+      await expect(text).toBeVisible();
+      await expect(context.locator("a")).toHaveCount(2);
+      expect((await toggle.boundingBox())!.y).toBeLessThan(
+        (await text.boundingBox())!.y,
+      );
+      await expect(toggle).toBeInViewport();
+      await toggle.click();
+      await expect(text).toBeHidden();
+      await expect(timer).toHaveText("05:00:00");
+      await expect(context.locator("small")).toContainText("الكبد");
+    }
+  }
 });
