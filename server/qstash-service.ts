@@ -9,7 +9,7 @@ import { qstash, ReminderQueue, signedCallback } from "./qstash.ts";
 
 export function queueService(dir: string, origin: string) {
   const url = new URL("/qstash", origin).href;
-  const { token, currentSigningKey, nextSigningKey } = JSON.parse(
+  const { token, currentSigningKey, nextSigningKey, baseUrl } = JSON.parse(
     readFileSync(dir + "/qstash.json", "utf8"),
   );
   if (!token || !currentSigningKey || !nextSigningKey)
@@ -18,7 +18,7 @@ export function queueService(dir: string, origin: string) {
   const enrollment = readFileSync(dir + "/enrollment", "utf8").trim();
   const scheduler = new ReminderQueue(
     dir + "/queue.sqlite",
-    qstash(token, url),
+    qstash(token, url, baseUrl),
   );
   const send = sender(keys, "https://pulse.sewarsky.online");
   const callback = signedCallback(
@@ -26,6 +26,7 @@ export function queueService(dir: string, origin: string) {
     async (sub, payload) => {
       const started = Date.now();
       const { at } = JSON.parse(payload);
+      if (started < at) throw new Error("Early dispatch");
       console.log(JSON.stringify({ at, started, delayMs: started - at }));
       const result = await send(sub, payload);
       console.log("Web Push HTTP", result.statusCode);

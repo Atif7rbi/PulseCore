@@ -24,8 +24,8 @@ export function wakeAt(at: number, now: number) {
     Math.floor(now / 1000) + secondsPerWeek,
   );
 }
-export function qstash(token: string, url: string): Queue {
-  const client = new Client({ token, devMode: false });
+export function qstash(token: string, url: string, baseUrl?: string): Queue {
+  const client = new Client({ token, baseUrl, devMode: false });
   return {
     publish: async (ref, notBefore) => {
       const reply = await client.publishJSON({
