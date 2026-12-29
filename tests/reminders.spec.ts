@@ -30,7 +30,7 @@ test("manual session recovers independently of meals; hourly cards remain browsa
 }) => {
   await open(p);
   await click(p, "نمط الحياة");
-  await click(p, "بدء جلسة");
+  await click(p, "بدء الصيام");
   await field(p, "وقت البداية").fill("14:15");
   await save(p);
   await expect(p.locator(".dial")).toHaveText("00:45:00");
@@ -77,8 +77,8 @@ test("manual session recovers independently of meals; hourly cards remain browsa
   await click(p, "الصيام المتقطع");
   await click(p, "إنهاء الصيام");
   await save(p);
-  await expect(p.locator(".dial")).toHaveText("00:00:00");
-  await expect(p.locator(".fasting-context")).toContainText("اقرأ المزيد");
+  await expect(p.getByText("لا توجد جلسة نشطة")).toBeVisible();
+  await expect(p.locator(".fasting-context")).toHaveCount(0);
   await expect(p.getByText(/النهاية ·/)).toBeVisible();
 });
 test("configured reminders evaluate on resume, deduplicate and respect dismissal and settings", async ({

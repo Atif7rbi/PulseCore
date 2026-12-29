@@ -146,19 +146,19 @@ test("timer persists, edits active start and closes into history", async ({
 }) => {
   await open(p);
   await click(p, "نمط الحياة");
-  await click(p, "بدء جلسة");
+  await click(p, "بدء الصيام");
   await fill(p, "تاريخ البداية", yesterday());
   await save(p);
   await p.reload();
   await click(p, "نمط الحياة");
   await expect(p.locator(".dial")).not.toHaveText("00:00:00");
   await shot(p, "active-timer");
-  await click(p, "تعديل أوقات الجلسة");
+  await click(p, "تعديل البداية");
   await fill(p, "وقت البداية", "09:00");
   await save(p);
   await click(p, "إنهاء الصيام");
   await save(p);
-  await expect(p.locator(".dial")).toHaveText("00:00:00");
+  await expect(p.getByText("لا توجد جلسة نشطة")).toBeVisible();
   await expect(p.getByText(/النهاية ·/)).toBeVisible();
 });
 test("multiple doses, revision and archival preserve historical prescription", async ({

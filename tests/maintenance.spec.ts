@@ -366,3 +366,99 @@ test("reset requires confirmation, allows backup and clears a second open window
     ).toEqual([]);
   }
 });
+
+test("fasting: correct 22:00 to 20:00 in place and hide guidance outside the session", async ({
+  page: p,
+}) => {
+  const context = p.locator(".fasting-context");
+  const idle = async () => {
+    await expect(p.getByText("لا توجد جلسة نشطة")).toBeVisible();
+    await expect(button(p, "بدء الصيام")).toBeVisible();
+    await expect(button(p, "تعديل البداية")).toHaveCount(0);
+    await expect(context).toHaveCount(0);
+  };
+  const sessions = () =>
+    p.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("PulseCoreDB");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise<
+          { id: string; startAt: string; endAt?: string }[]
+        >((resolve, reject) => {
+          const request = db
+            .transaction("fasting_sessions")
+            .objectStore("fasting_sessions")
+            .getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      } finally {
+        db.close();
+      }
+    });
+
+  await p.clock.setFixedTime(new Date("2026-04-06T20:30:00Z"));
+  await p.goto("/");
+  await idle();
+  await click(p, "نمط الحياة");
+  await idle();
+  await click(p, "الرئيسية");
+  await click(p, "بدء الصيام");
+  await input(p, "وقت البداية").fill("22:00");
+  await expect(context).toHaveCount(0);
+  await save(p);
+  const timer = p.locator("section").filter({ has: context });
+  await expect(timer).toContainText("01:30:00");
+  const original = (await sessions())[0]!;
+  expect(original.startAt).toBe("2026-04-06T19:00:00.000Z");
+
+  await click(p, "تعديل البداية");
+  await expect(input(p, "تاريخ البداية")).toHaveValue("2026-04-06");
+  await expect(input(p, "وقت البداية")).toHaveValue("22:00");
+  await input(p, "وقت البداية").fill("23:45");
+  await click(p, "حفظ");
+  await expect(p.getByRole("alert")).toContainText("حتى اللحظة الحالية");
+  await input(p, "وقت البداية").fill("20:00");
+  await click(p, "إلغاء");
+  await expect(timer).toContainText("01:30:00");
+  expect(await sessions()).toEqual([original]);
+
+  // At 00:30 Riyadh the two start times fall on opposite sides of the four-hour boundary.
+  await p.clock.setFixedTime(new Date("2026-04-06T21:30:00Z"));
+  await click(p, "نمط الحياة");
+  await expect(p.locator(".dial")).toHaveText("02:30:00");
+  await expect(context.locator("small")).not.toContainText("الكبد");
+  await click(p, "تعديل البداية");
+  await expect(input(p, "تاريخ البداية")).toHaveValue("2026-04-06");
+  await expect(input(p, "وقت البداية")).toHaveValue("22:00");
+  await input(p, "وقت البداية").fill("20:00");
+  await save(p);
+  await expect(p.locator(".dial")).toHaveText("04:30:00");
+  await expect(context.locator("small")).toContainText("الكبد");
+  const corrected = await sessions();
+  expect(corrected).toHaveLength(1);
+  const updated = corrected[0]!;
+  expect(updated.id).toBe(original.id);
+  expect(updated.startAt).toBe("2026-04-06T17:00:00.000Z");
+  expect(updated.endAt).toBeUndefined();
+
+  await p.reload();
+  await expect(timer).toContainText("04:30:00");
+  await expect(context.locator("small")).toContainText("الكبد");
+  expect(await sessions()).toEqual(corrected);
+  await click(p, "تعديل البداية");
+  await expect(input(p, "تاريخ البداية")).toHaveValue("2026-04-06");
+  await expect(input(p, "وقت البداية")).toHaveValue("20:00");
+  await click(p, "إلغاء");
+  await click(p, "إنهاء الصيام");
+  await save(p);
+  await idle();
+  await click(p, "نمط الحياة");
+  await idle();
+  await expect(p.getByText(/النهاية ·/)).toBeVisible();
+  await p.reload();
+  await idle();
+});

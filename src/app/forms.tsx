@@ -108,7 +108,6 @@ export function Form({
       setBusy(false);
     }
   }
-  const starting = k === "الصيام" && info.details === "بدء جلسة";
   const bp = r && "systolic" in r ? r : undefined,
     w = r && "weight" in r ? r : undefined;
   const [arm, setArm] = useState(
@@ -437,8 +436,7 @@ export function Form({
     الصيام: (
       <>
         {when("البداية", info.session?.startAt)}
-        {!starting &&
-          (info.details === "إنهاء الصيام" || info.session?.endAt) &&
+        {(info.details === "إنهاء الصيام" || info.session?.endAt) &&
           when("النهاية", info.session?.endAt)}
       </>
     ),
@@ -792,19 +790,27 @@ export function Form({
           إلغاء
         </button>
       )}
-      {!preview && canRemove && !confirm && (
-        <button
-          type="button"
-          className="danger"
-          onClick={() => {
-            setConfirm(true);
-            error("");
-          }}
-        >
-          {" "}
-          {deleting}
+      {info.details === "تعديل البداية" && !confirm && !review && (
+        <button type="button" disabled={busy} onClick={finish}>
+          إلغاء
         </button>
       )}
+      {!preview &&
+        canRemove &&
+        !confirm &&
+        info.details !== "تعديل البداية" && (
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              setConfirm(true);
+              error("");
+            }}
+          >
+            {" "}
+            {deleting}
+          </button>
+        )}
       <button className="primary save" disabled={busy} formNoValidate={confirm}>
         {busy
           ? "جارٍ الحفظ…"

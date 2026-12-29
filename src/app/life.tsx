@@ -9,30 +9,21 @@ import { day, elapsed, type Extra as EventRow } from "./data";
 import { Row, Add, Empty, Tabs, Glyph } from "./ui";
 import { Extra } from "./health";
 import type { Medication, Prescription } from "../db/models";
-export function TimerCard({ full = false }: { full?: boolean }) {
-  const { data, stamp, go, edit } = useApp();
+function ActiveTimer({ start, full }: { start: string; full: boolean }) {
+  const { stamp } = useApp();
   const [now, set] = useState(Date.now);
   useEffect(() => {
     const t = setInterval(() => set(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const active = data.fasts.find((x) => !x.endAt);
-  const context = fastingContext(
-    active ? (now - Date.parse(active.startAt)) / 3600000 : 0,
-  );
+  const context = fastingContext((now - Date.parse(start)) / 3600000);
   return (
-    <section className="center">
-      <h3>
-        <Glyph icon={Timer} />
-        الصيام المتقطع
-      </h3>
+    <>
       <small>مدة الجلسة اليدوية</small>
       <div className={full ? "dial" : "value"} dir="ltr">
-        {active ? since(active.startAt, now) : "00:00:00"}
+        {since(start, now)}
       </div>
-      <small>
-        {active ? "البداية · " + stamp(active.startAt) : "لا توجد جلسة نشطة"}
-      </small>
+      <small>البداية · {stamp(start)}</small>
       <div className="fasting-context">
         <strong>ما الذي قد يحدث الآن؟</strong>
         <small>{context}</small>
@@ -71,35 +62,51 @@ export function TimerCard({ full = false }: { full?: boolean }) {
           </a>
         </details>
       </div>
+    </>
+  );
+}
+export function TimerCard({ full = false }: { full?: boolean }) {
+  const { data, go, edit } = useApp();
+  const active = data.fasts.find((x) => !x.endAt);
+  return (
+    <section className="center">
+      <h3>
+        <Glyph icon={Timer} />
+        الصيام المتقطع
+      </h3>
+      {active ? (
+        <ActiveTimer key={active.startAt} start={active.startAt} full={full} />
+      ) : (
+        <small>لا توجد جلسة نشطة</small>
+      )}
       {full && <small>تسجيل وجبة لا يبدأ الجلسة اليدوية ولا ينهيها.</small>}
-      <div className="pair">
+      <div className={active ? "pair" : "stack"}>
         <button
           className="primary"
           onClick={() =>
             edit("الصيام", {
               session: active,
-              initial: active?.startAt,
-              details: active ? "إنهاء الصيام" : "بدء جلسة",
+              details: active ? "إنهاء الصيام" : "بدء الصيام",
             })
           }
         >
-          {active ? "إنهاء الصيام" : "بدء جلسة"}
+          {active ? "إنهاء الصيام" : "بدء الصيام"}
         </button>
-        <button className="soft" onClick={() => go("نمط الحياة", "تثقيف")}>
-          <BookOpen />
-          تعرّف أكثر
-        </button>
+        {active && (
+          <button
+            className="soft"
+            onClick={() =>
+              edit("الصيام", { session: active, details: "تعديل البداية" })
+            }
+          >
+            تعديل البداية
+          </button>
+        )}
       </div>
-      {full && active && (
-        <button
-          className="link"
-          onClick={() =>
-            edit("الصيام", { session: active, initial: active?.startAt })
-          }
-        >
-          تعديل أوقات الجلسة
-        </button>
-      )}
+      <button className="link" onClick={() => go("نمط الحياة", "تثقيف")}>
+        <BookOpen />
+        تعرّف أكثر
+      </button>
     </section>
   );
 }
@@ -203,9 +210,7 @@ export function Lifestyle() {
             {data.fasts.map((f) => (
               <Row
                 key={f.id}
-                action={() =>
-                  edit("الصيام", { session: f, initial: f.startAt })
-                }
+                action={() => edit("الصيام", { session: f })}
                 end={
                   f.endAt ? (
                     <bdi>
