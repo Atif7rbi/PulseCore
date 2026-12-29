@@ -31,6 +31,7 @@ import {
   Customize,
   Welcome,
 } from "./preferences";
+import { usePush } from "./push";
 import { ReminderSettings, useReminders } from "./reminder-ui";
 import { Reports } from "./reports";
 import { UpdateNotice } from "./update-notice";
@@ -170,6 +171,7 @@ function Shell() {
   const { go, page, state, open, sheet, p, form, data, failed } = useApp();
   const { saved } = useApp();
   const reminders = useReminders();
+  const push = usePush();
   const home = page === nav[0];
   const date = new Date().toLocaleDateString("ar-EG-u-nu-latn", {
     weekday: "long",
@@ -179,7 +181,7 @@ function Shell() {
   });
   const content: Record<string, React.ReactNode> = {
     الرئيسية: <Dashboard reminders={reminders.dashboard} />,
-    "إدارة التذكيرات": <ReminderSettings />,
+    "إدارة التذكيرات": <ReminderSettings push={push} />,
     الصحة: <Health />,
     "نمط الحياة": <Lifestyle />,
     الأدوية: <Medications />,
@@ -262,6 +264,13 @@ function Shell() {
           </span>
         )}
         {failed && <p role="alert">تعذّر حفظ التفضيلات</p>}
+        {(push.pending || (push.key && push.sync === "failed")) && (
+          <button className="notice" onClick={() => go("إدارة التذكيرات")}>
+            {push.pending
+              ? "إلغاء إشعارات الآيفون بانتظار المزامنة"
+              : "تعذّر تحديث إشعارات الآيفون · راجع التذكيرات"}
+          </button>
+        )}
         {!state.startsWith("جار") && (
           <div className={home ? "stack" : "stack narrow"} key={page}>
             {content[page]}

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { Bell, X } from "lucide-react";
 import { useApp } from "./model";
+import { PushSettings, type usePush } from "./push";
+import { nextToday, nextFasting } from "./push-schedule";
 import { Glyph, Toggle, Row, Empty } from "./ui";
 import {
   dailyKinds,
@@ -23,7 +25,11 @@ const weekdays = [
 ];
 const notice =
   "تظهر التنبيهات داخل التطبيق عند فتحه أو العودة إليه. لا يُضمن وصولها وهو مغلق.";
-export function ReminderSettings() {
+export function ReminderSettings({
+  push,
+}: {
+  push: ReturnType<typeof usePush>;
+}) {
   const { prefs, update, go, data, time, backupStarted } = useApp();
   const latest = latestInjection(data, Date.now());
   const timestamp = (value: string) => day(value) + " · " + time(wall(value));
@@ -47,6 +53,7 @@ export function ReminderSettings() {
     set({ ...rules, [key]: values });
   return (
     <>
+      <PushSettings push={push} />
       <section className="reminder-settings">
         <h3>
           <Glyph icon={Bell} />
@@ -58,6 +65,23 @@ export function ReminderSettings() {
           on={prefs.remind}
           set={(remind) => update({ remind })}
         />
+        <label>
+          إشعارات الصيام المتقطع
+          <select
+            value={rules.fasting ?? 0}
+            onChange={(e) =>
+              set({ ...rules, fasting: Number(e.target.value) as 0 | 2 | 4 })
+            }
+          >
+            <option value="0">إيقاف</option>
+            <option value="2">كل ساعتين</option>
+            <option value="4">كل أربع ساعات</option>
+          </select>
+        </label>
+        <small>
+          يُحسب الموعد التالي من بداية الجلسة النشطة. لا تُرسل إشعارات الفترات
+          الماضية.
+        </small>
         <Toggle
           label="مواعيد الأدوية"
           on={rules.medication}
@@ -243,12 +267,41 @@ export function useReminders() {
     };
   }, []);
   useEffect(() => {
-    if (backupStarted) setNow(Date.now());
-  }, [backupStarted]);
+    setNow(Date.now());
+  }, [backupStarted, prefs.rules, data]);
+  const start = data.fasts.find((x) => !x.endAt && !x.deletedAt)?.startAt;
+  const [fast, setFast] = useState<ReturnType<typeof nextFasting>>();
+  useEffect(() => {
+    setFast(
+      prefs.remind
+        ? nextFasting(data, prefs.rules.fasting, Date.now())
+        : undefined,
+    );
+  }, [start, prefs.remind, prefs.rules.fasting]);
+  const upcoming =
+    !demo && prefs.remind && state === "التخزين المحلي جاهز"
+      ? nextToday(data, prefs.rules, now, backupStarted)
+      : undefined;
   const due =
     !demo && prefs.remind && state === "التخزين المحلي جاهز"
       ? dueReminders(data, prefs.rules, now, backupStarted)
       : [];
+  if (
+    fast &&
+    fast.at <= now &&
+    day(new Date(fast.at)) === today &&
+    start &&
+    prefs.remind &&
+    prefs.rules.fasting === fast.every &&
+    Date.parse(start) + fast.hours! * 3600000 === fast.at
+  ) {
+    due.push({
+      kind: "fasting",
+      key: "fasting:" + fast.at,
+      title: "الصيام المتقطع",
+      time: wall(new Date(fast.at)),
+    });
+  }
   const list = due
     .filter((x) => !hidden.includes(x.key))
     .map((item) =>
@@ -312,7 +365,8 @@ export function useReminders() {
   }
   function action(item: Reminder) {
     setToast([]);
-    if (item.kind === "medication") go("الأدوية");
+    if (item.kind === "fasting") go("نمط الحياة", "الصيام المتقطع");
+    else if (item.kind === "medication") go("الأدوية");
     else if (item.kind === "injection") go("الأدوية", "الحقن");
     else if (item.kind === "backup") open("نسخة احتياطية");
     else
@@ -360,7 +414,19 @@ export function useReminders() {
           .map((x) => <Row key={x.title} title={x.title} end={x.value} />)
       ) : (
         <>
-          {!list.length && <Empty>لا توجد تذكيرات مستحقة</Empty>}
+          {upcoming && (
+            <small className="notice">
+              موعد قادم اليوم ·{" "}
+              {upcoming.kind === "injection"
+                ? "الحقنة الأسبوعية"
+                : upcoming.kind === "medication"
+                  ? "موعد الدواء"
+                  : upcoming.title}{" "}
+              · <bdi>{time(upcoming.time)}</bdi>
+            </small>
+          )}
+          {!list.length && !upcoming && <Empty>لا توجد تذكيرات مستحقة</Empty>}
+          {list.length > 0 && <small>مستحق الآن</small>}
           {list.map((item) => (
             <div className="between" key={item.key}>
               <Row

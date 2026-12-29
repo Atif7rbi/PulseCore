@@ -538,7 +538,7 @@ export function Timeline({ full = false }: { full?: boolean }) {
     ...data.fasts.map((x) => ({
       time: x.endAt ?? x.startAt,
       kind: "الصيام",
-      title: "بين الوجبات",
+      title: "الصيام المتقطع",
       value: x.endAt ? "انتهت" : "بدأت",
     })),
   ].sort((a, b) => b.time.localeCompare(a.time));

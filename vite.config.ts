@@ -39,6 +39,7 @@ export default defineConfig({
       },
       workbox: {
         cacheId: "pulsecore",
+        importScripts: ["/push-worker.js"],
         globPatterns: ["**/*.{js,css,html,png,svg,woff,woff2,webmanifest}"],
         skipWaiting: false,
         clientsClaim: false,

@@ -21,7 +21,7 @@ export const dailyKinds = {
 export type DailyKind = keyof typeof dailyKinds;
 export type Reminder = {
   key: string;
-  kind: DailyKind | "medication" | "injection";
+  kind: DailyKind | "medication" | "injection" | "fasting";
   title: string;
   time: string;
   latestInjection?: string;
@@ -59,14 +59,13 @@ export function latestInjection(data: Data, now: number) {
     undefined,
   );
 }
-export function dueReminders(
+export function todayReminders(
   data: Data,
   rules: ReminderRules,
   now: number,
   backupStarted?: string,
 ) {
   const today = day(new Date(now));
-  const time = wall(new Date(now));
   const result = new Map<string, Reminder>();
   const add = (
     kind: Reminder["kind"],
@@ -75,7 +74,6 @@ export function dueReminders(
     id: string = kind,
     latestInjection?: string,
   ) => {
-    if (t > time) return;
     const key = today + ":" + id + ":" + t;
     result.set(key, { key, kind, title, time: t, latestInjection });
   };
@@ -86,7 +84,6 @@ export function dueReminders(
   const injection = rules.injection;
   if (
     injection.enabled &&
-    injection.time <= time &&
     (new Date(today).getUTCDay() || 7) === injection.weekday
   ) {
     const latest = latestInjection(data, now);
@@ -101,7 +98,9 @@ export function dueReminders(
     ) {
       add(
         "injection",
-        latest ? "مراجعة سجل الحقن" : "الحقن الأسبوعية",
+        latest && injection.time <= wall(new Date(now))
+          ? "مراجعة سجل الحقن"
+          : "الحقن الأسبوعية",
         injection.time,
         "injection",
         latest?.time,
@@ -127,4 +126,16 @@ export function dueReminders(
     }
   }
   return [...result.values()].sort((a, b) => a.time.localeCompare(b.time));
+}
+
+export function dueReminders(
+  data: Data,
+  rules: ReminderRules,
+  now: number,
+  backupStarted?: string,
+) {
+  const time = wall(new Date(now));
+  return todayReminders(data, rules, now, backupStarted).filter(
+    (item) => item.time <= time,
+  );
 }

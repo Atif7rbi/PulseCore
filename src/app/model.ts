@@ -15,6 +15,7 @@ import {
 import { LocalRecords } from "../db/database";
 import { validWeight, weightError } from "../db/models";
 import { weightProgress } from "./measurements";
+import { cancelPush } from "./push";
 import { defaultRules } from "./reminders";
 import type { Settings, ReminderRules } from "../db/models";
 import type { FormInfo } from "./forms";
@@ -160,6 +161,9 @@ function read() {
 const backupKey = "pulse.backup-download-started";
 const resetChannel = "pulse.reset";
 export async function resetLocalData() {
+  await cancelPush().catch(() => {
+    /* Retry a pending revocation on the next launch. */
+  });
   const db = new LocalRecords();
   await db.open();
   try {
@@ -173,6 +177,8 @@ export async function resetLocalData() {
       backupKey,
       "pulse.preview",
       "pulse.reminder-status",
+      "pulse.push-private",
+      "pulse.push-revoked",
     ])
       localStorage.removeItem(item);
     localStorage.setItem(resetChannel, crypto.randomUUID());

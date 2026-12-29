@@ -29,6 +29,7 @@ const dailyReminder = z.strictObject({
 });
 export const reminderRules = z.strictObject({
   medication: z.boolean(),
+  fasting: z.union([z.literal(0), z.literal(2), z.literal(4)]).optional(),
   injection: z.strictObject({
     enabled: z.boolean(),
     weekday: z.number().int().min(1).max(7),

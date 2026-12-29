@@ -11,5 +11,9 @@ export default [
     ],
   },
   js.configs.recommended,
+  {
+    files: ["public/push-worker.js"],
+    languageOptions: { globals: { self: "readonly", URL: "readonly" } },
+  },
   ...ts.configs.recommended,
 ];
