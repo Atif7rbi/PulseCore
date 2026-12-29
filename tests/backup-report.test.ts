@@ -70,7 +70,7 @@ test("full round trip preserves identifiers, timestamps, photo and history", asy
   await seed();
   const raw = await exportBackup(db);
   const original = JSON.parse(raw);
-  expect(original.appVersion).toBe("1.0.1");
+  expect(original.appVersion).toBe("1.0.2");
   expect(Object.keys(original.stores)).toHaveLength(14);
   const checked = await inspectBackup(raw);
   await db.create("water_logs", { ml: 500, drankAt: event });
@@ -194,7 +194,7 @@ test("Riyadh dates, units, changes, BMI, selected sections and identity exclusio
   });
   const removed = await db.create("blood_pressure_records", {
     ...bp,
-    systolic: 999,
+    systolic: 299,
   });
   await db.remove("blood_pressure_records", removed.id);
   await db.create("weight_records", {
@@ -227,7 +227,7 @@ test("Riyadh dates, units, changes, BMI, selected sections and identity exclusio
   };
   const report = buildReport(data, options);
   const text = markdown(report);
-  expect(text).not.toMatch(/هوية خاصة|1990-03-01|sample-photo|999|undefined/);
+  expect(text).not.toMatch(/هوية خاصة|1990-03-01|sample-photo|299|undefined/);
   expect(text).toContain("الفرق +10 mmHg");
   expect(text).toContain("180 lb");
   expect(text).toContain("BMI 24.7");
@@ -359,4 +359,40 @@ test("arm is optional on new and restored records; invalid pressure and pulse ca
   });
   expect(markdown(report)).toContain("120/80 mmHg");
   expect(markdown(report)).toContain("الذراع غير محددة");
+});
+test("real 1.0.0 plain and encrypted fixtures restore identically, including correctable legacy readings", async () => {
+  const { plain, encrypted } = await import("./fixtures/synthetic-1.0.0");
+  const original = JSON.parse(plain);
+  expect(original.appVersion).toBe("1.0.0");
+  expect(
+    original.stores.blood_pressure_records.some(
+      (r: { pulse: number }) => r.pulse === 5000,
+    ),
+  ).toBe(true);
+  for (const [file, password] of [
+    [plain, undefined],
+    [encrypted, "synthetic-fixture-only"],
+  ] as const) {
+    const preview = await inspectBackup(file, password);
+    expect(preview.appVersion).toBe("1.0.0");
+    await preview.restore(db);
+    expect(JSON.parse(await exportBackup(db)).stores).toEqual(original.stores);
+    const bad = (await db.list("blood_pressure_records")).find(
+      (r) => r.pulse === 5000,
+    )!;
+    const { id, createdAt, updatedAt, deletedAt, ...values } = bad;
+    await db.update("blood_pressure_records", id, {
+      ...values,
+      pulse: 72,
+      systolic: 125,
+    });
+    expect(await db.get("blood_pressure_records", id)).toMatchObject({
+      arm: bad.arm,
+      createdAt,
+      pulse: 72,
+      systolic: 125,
+    });
+    expect(updatedAt).toBeDefined();
+    expect(deletedAt).toBeUndefined();
+  }
 });

@@ -26,6 +26,7 @@ import {
   Theme,
   Avatar,
   Profile,
+  ResetProfile,
   Settings,
   Customize,
   Welcome,
@@ -285,7 +286,9 @@ function Shell() {
       </nav>
       {sheet && (
         <Sheet key={sheet} title={sheet} close={() => open("")}>
-          {sheet === "المظهر" ? (
+          {sheet === "حذف الملف الشخصي وجميع البيانات المحلية" ? (
+            <ResetProfile />
+          ) : sheet === "المظهر" ? (
             <Theme />
           ) : [
               "مرحبًا بك",

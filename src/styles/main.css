@@ -599,13 +599,13 @@ dialog::backdrop {
 }
 .sheet {
   background: var(--panel);
-  padding: 0 18px calc(22px + env(safe-area-inset-bottom));
+  padding: 0 14px calc(14px + env(safe-area-inset-bottom));
 }
 .sheet header {
   position: sticky;
   top: 0;
   background: var(--panel);
-  padding-block: 12px;
+  padding-block: 8px;
   z-index: 2;
   border-bottom: 1px solid var(--line);
 }
@@ -822,12 +822,13 @@ progress {
 form .save {
   position: sticky;
   bottom: 0;
-  min-height: 52px;
-  box-shadow: 0 0 0 8px var(--panel);
+  min-height: 44px;
+  padding-block: 6px;
+  box-shadow: 0 0 0 5px var(--panel);
   z-index: 1;
 }
 dialog {
-  scroll-padding-bottom: 78px;
+  scroll-padding-bottom: 62px;
 }
 .sheet label {
   font-size: 15px;
@@ -837,7 +838,20 @@ dialog {
   font-weight: 600;
   text-align: center;
 }
+.date-time {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+}
+.date-time label {
+  min-width: 0;
+}
+.measurement-details label {
+  margin-bottom: 10px;
+}
 input:is([type="date"], [type="time"]) {
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   max-width: 100%;
   margin: 5px 0 0;
@@ -903,24 +917,24 @@ input[aria-invalid="true"] {
     gap: 3px;
   }
 }
-.meal-clock {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.fasting-context {
+  display: grid;
+  gap: 6px;
   text-align: start;
-  gap: 12px;
-  padding: 10px 0;
+  padding: 12px 0;
   border-block: 1px solid var(--line);
 }
-.meal-clock bdi {
-  font:
-    600 20px Arial,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
+.fasting-context summary,
+.fasting-context a {
+  display: block;
   color: var(--accent);
+  cursor: pointer;
+  padding: 10px 0;
+  min-height: 44px;
 }
-.meal-clock > div:last-child {
-  flex: none;
+.fasting-context p {
+  font-size: 14px;
+  margin-bottom: 10px;
 }
 .center:has(.dial) {
   gap: 10px;
@@ -977,4 +991,68 @@ input[aria-invalid="true"] {
 }
 .reminder-banner svg {
   color: var(--accent);
+}
+.pressure-unit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pressure-badge {
+  background: var(--wash);
+  color: var(--accent);
+  padding: 2px 9px;
+  border-radius: 20px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pressure-badge[data-level="مرتفع"] {
+  background: #ffe6e9;
+  color: #932039;
+}
+.pressure-badge[data-level="منخفض"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+.pressure-guide summary {
+  padding-block: 10px;
+  cursor: pointer;
+  color: var(--accent);
+}
+.pressure-guide a {
+  display: block;
+  color: var(--accent);
+  padding-block: 10px;
+}
+.goal-summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.goal-ring {
+  display: grid;
+  place-items: center;
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+}
+.goal-ring > div {
+  width: 90px;
+  height: 90px;
+  background: var(--panel);
+  border-radius: 50%;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+.goal-values {
+  flex: 1 1 195px;
+}
+.goal-values .row {
+  font-size: 14px;
+  flex-wrap: wrap;
+  padding-block: 6px;
 }

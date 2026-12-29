@@ -209,24 +209,33 @@ export interface Metadata {
 }
 export interface Profile extends Metadata, z.infer<typeof fields.profile> {}
 // Historical backups are validated structurally. Only new writes require ordered readings.
-export const maxPulse = 300;
-export function pressureErrors(values: {
-  systolic?: number;
-  diastolic?: number;
-  pulse?: number;
-}) {
-  const errors: Partial<Record<keyof typeof values, string>> = {};
-  for (const field of ["systolic", "diastolic", "pulse"] as const) {
+export const pressureLimits = {
+  systolic: [50, 300],
+  diastolic: [30, 200],
+  pulse: [20, 300],
+  oxygenPercent: [1, 100],
+} as const;
+type PressureField = keyof typeof pressureLimits;
+export function pressureErrors(values: Partial<Record<PressureField, number>>) {
+  const errors: Partial<Record<PressureField, string>> = {};
+  for (const field of Object.keys(pressureLimits) as PressureField[]) {
     const value = values[field];
-    if (value === undefined || !Number.isFinite(value) || value <= 0)
-      errors[field] = "أدخل رقمًا أكبر من صفر";
+    if (field === "oxygenPercent" && value === undefined) continue;
+    const [min, max] = pressureLimits[field];
+    if (
+      value === undefined ||
+      !Number.isFinite(value) ||
+      value < min ||
+      value > max
+    )
+      errors[field] = "أدخل قيمة بين " + min + " و" + max;
   }
-  if (values.pulse !== undefined && values.pulse > maxPulse)
-    errors.pulse = "أدخل نبضًا لا يتجاوز " + maxPulse + " نبضة في الدقيقة";
   if (
+    values.systolic !== undefined &&
+    values.diastolic !== undefined &&
     !errors.systolic &&
     !errors.diastolic &&
-    values.systolic! <= values.diastolic!
+    values.systolic <= values.diastolic
   )
     errors.systolic = "يجب أن يكون الانقباضي أعلى من الانبساطي";
   return errors;

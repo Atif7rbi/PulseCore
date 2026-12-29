@@ -143,9 +143,11 @@ export function Sheet({
     }
     fit();
     viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
 
     return () => {
       viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
 
       d.close();
       if (trigger instanceof HTMLElement) trigger.focus();

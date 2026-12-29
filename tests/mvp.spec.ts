@@ -59,7 +59,7 @@ test("onboarding, photo, goals, settings, backup and offline reopening", async (
   }
   await click(p, "الصحة");
   await click(p, "الوزن");
-  await expect(p.locator("progress")).toHaveAttribute("value", "50");
+  await expect(p.locator(".goal-ring")).toContainText("50%");
   await expect(
     p.locator(".row").filter({ hasText: "مؤشر كتلة الجسم" }),
   ).toContainText("24.1");
@@ -156,7 +156,7 @@ test("timer persists, edits active start and closes into history", async ({
   await click(p, "تعديل أوقات الجلسة");
   await fill(p, "وقت البداية", "09:00");
   await save(p);
-  await click(p, "إنهاء الجلسة");
+  await click(p, "إنهاء الصيام");
   await save(p);
   await expect(p.locator(".dial")).toHaveText("00:00:00");
   await expect(p.getByText(/النهاية ·/)).toBeVisible();

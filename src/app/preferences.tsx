@@ -11,7 +11,7 @@ import {
 import { Row, Tabs, Toggle, Glyph } from "./ui";
 import { Backup } from "./backup";
 import { demo } from "./data";
-import { useApp, defaults } from "./model";
+import { useApp, defaults, resetLocalData } from "./model";
 import { Goals } from "./health";
 import { day, number } from "./data";
 export function Avatar() {
@@ -33,7 +33,7 @@ export function Avatar() {
   );
 }
 export function Profile() {
-  const { p, edit, prefs } = useApp();
+  const { p, edit, prefs, open } = useApp();
   const birth = p?.birthDate;
   const age = birth
     ? +day().slice(0, 4) -
@@ -80,6 +80,54 @@ export function Profile() {
         <Row title="فصيلة الدم" end={<bdi>{p?.bloodType ?? "—"}</bdi>} />
       </section>
       <Goals full />
+      {!demo && (
+        <button
+          className="danger"
+          onClick={() => open("حذف الملف الشخصي وجميع البيانات المحلية")}
+        >
+          حذف الملف الشخصي وجميع البيانات المحلية
+        </button>
+      )}
+    </>
+  );
+}
+export function ResetProfile() {
+  const { open } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <p className="notice">
+        سيُحذف الملف الشخصي والصورة وجميع السجلات والأدوية والجلسات والتذكيرات
+        والإعدادات من هذا الجهاز. سيعود التطبيق إلى الإعداد الأولي في جميع
+        النوافذ المفتوحة. لا يمكن التراجع عن الحذف.
+      </p>
+      <button
+        className="soft"
+        disabled={busy}
+        onClick={() => open("نسخة احتياطية")}
+      >
+        تصدير نسخة JSON قبل الحذف
+      </button>
+      {failed && <p role="alert">تعذّر حذف البيانات. حاول مرة أخرى.</p>}
+      <button
+        className="danger"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await resetLocalData();
+          } catch {
+            setFailed(true);
+            setBusy(false);
+          }
+        }}
+      >
+        تأكيد حذف جميع البيانات
+      </button>
+      <button disabled={busy} onClick={() => open("")}>
+        إلغاء
+      </button>
     </>
   );
 }

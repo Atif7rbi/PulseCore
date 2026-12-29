@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { BookOpen, Timer, Pill, Clock3, CheckCircle2 } from "lucide-react";
 import { topics, rotatingTopic } from "./education";
-import { since, lastMeal } from "./session";
+import { since, fastingContext } from "./session";
 import { useApp, signs, tones } from "./model";
 import { canMarkMissed } from "../db/occurrences";
 import { doseSlots } from "./reminders";
@@ -17,12 +17,14 @@ export function TimerCard({ full = false }: { full?: boolean }) {
     return () => clearInterval(t);
   }, []);
   const active = data.fasts.find((x) => !x.endAt);
-  const meal = lastMeal(data.extra, now);
+  const context = fastingContext(
+    active ? (now - Date.parse(active.startAt)) / 3600000 : 0,
+  );
   return (
     <section className="center">
       <h3>
         <Glyph icon={Timer} />
-        بين الوجبات
+        الصيام المتقطع
       </h3>
       <small>مدة الجلسة اليدوية</small>
       <div className={full ? "dial" : "value"} dir="ltr">
@@ -31,21 +33,43 @@ export function TimerCard({ full = false }: { full?: boolean }) {
       <small>
         {active ? "البداية · " + stamp(active.startAt) : "لا توجد جلسة نشطة"}
       </small>
-      <div className="meal-clock">
-        <div>
-          <strong>آخر وجبة مسجّلة</strong>
-          <small>
-            {meal
-              ? meal.title + " · " + stamp(meal.time)
-              : "لا توجد وجبة مسجّلة"}
-          </small>
-        </div>
-        {meal && (
-          <div>
-            <small>منذ الوجبة</small>
-            <bdi dir="ltr">{since(meal.time, now)}</bdi>
-          </div>
-        )}
+      <div className="fasting-context">
+        <strong>ما الذي قد يحدث الآن؟</strong>
+        <small>{context}</small>
+        <details>
+          <summary>اقرأ المزيد</summary>
+          <p>
+            هذه فترات تقريبية متداخلة لشرح عمليات عامة. تختلف الاستجابة بحسب
+            الوجبة والنشاط والفرد، ولا يقيس العداد مستويات الهرمونات أو
+            الكيتونات.
+          </p>
+          <p>
+            خلال 0–6 ساعات قد يستمر الامتصاص ثم يتراجع الإنسولين تدريجيًا. خلال
+            4–12 ساعة قد يساهم الكبد في توفير الجلوكوز من الجليكوجين.
+          </p>
+          <p>
+            خلال 8–24 ساعة قد يزداد استخدام الأحماض الدهنية، وخلال 12–36 ساعة قد
+            يرتفع إنتاج الكيتونات بدرجات متفاوتة.
+          </p>
+          <p>
+            توقيت الالتهام الذاتي غير مثبت عند البشر. يمكنك إنهاء الصيام في أي
+            وقت.
+          </p>
+          <a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9423781/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            مرجع التغيّرات الأيضية
+          </a>
+          <a
+            href="https://pubmed.ncbi.nlm.nih.gov/35142356/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            مراجعة الصيام والالتهام الذاتي
+          </a>
+        </details>
       </div>
       {full && <small>تسجيل وجبة لا يبدأ الجلسة اليدوية ولا ينهيها.</small>}
       <div className="pair">
@@ -55,11 +79,11 @@ export function TimerCard({ full = false }: { full?: boolean }) {
             edit("الصيام", {
               session: active,
               initial: active?.startAt,
-              details: active ? "إنهاء الجلسة" : "بدء جلسة",
+              details: active ? "إنهاء الصيام" : "بدء جلسة",
             })
           }
         >
-          {active ? "إنهاء الجلسة" : "بدء جلسة"}
+          {active ? "إنهاء الصيام" : "بدء جلسة"}
         </button>
         <button className="soft" onClick={() => go("نمط الحياة", "تثقيف")}>
           <BookOpen />

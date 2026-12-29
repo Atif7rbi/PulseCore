@@ -25,7 +25,8 @@ export async function save(
     const now = new Date();
     if (
       !old &&
-      ["البداية", "النهاية", "التناول"].includes(key) &&
+      (["البداية", "النهاية", "التناول"].includes(key) ||
+        (info.kind === "الوزن" && key === "التسجيل")) &&
       day(now) === date &&
       wall(now) === time
     )
@@ -41,7 +42,8 @@ export async function save(
       if (photo instanceof File && photo.size > 8000000)
         throw new StorageError("حجم الصورة يتجاوز 8 ميغابايت");
       const height = num("الطول"),
-        target = num("الوزن المستهدف");
+        target = num("الوزن المستهدف"),
+        initialWeight = num("وزن البداية");
       const profile = fields.profile.parse({
         name: text("الاسم") || undefined,
         birthDate: text("تاريخ الميلاد") || undefined,
@@ -84,12 +86,32 @@ export async function save(
           delete profile[field];
       }
       if (fd.has("إزالة الصورة")) clear.push("photo");
-      if (!previous && !Object.values(profile).some((x) => x !== undefined))
+      if (
+        !previous &&
+        initialWeight === undefined &&
+        !Object.values(profile).some((x) => x !== undefined)
+      )
         throw new StorageError("أدخل حقلًا واحدًا على الأقل");
       await db.atomic(async () => {
         const current = await db.current("profile");
         if (previous && current?.id !== previous.id)
           throw new StorageError("تغيّر الملف الشخصي. أعد فتحه");
+        if (
+          initialWeight !== undefined &&
+          !(await db.list("weight_records")).length
+        ) {
+          const measuredAt = new Date().toISOString();
+          if (profile.trackingStart && profile.trackingStart > day(measuredAt))
+            throw new StorageError("اختر تاريخ بداية حتى اليوم");
+          await db.create(
+            "weight_records",
+            fields.weight_records.parse({
+              weight: initialWeight,
+              unit: text("وحدة الوزن"),
+              measuredAt,
+            }),
+          );
+        }
         if (current) await db.patchProfile(current.id, profile, clear);
         else await db.create("profile", profile);
       });

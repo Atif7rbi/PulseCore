@@ -4,10 +4,10 @@ import {
   labCategories,
   injectionSites,
   pressureErrors,
-  maxPulse,
+  pressureLimits,
 } from "../db/models";
 import { useState, useEffect, type ReactNode } from "react";
-import { day, wall, elapsed, type Data } from "./data";
+import { day, wall, elapsed, kilos, type Data } from "./data";
 import { Tabs, Toggle } from "./ui";
 import { demo } from "./data";
 import { useApp } from "./model";
@@ -25,6 +25,7 @@ const pressureFields = {
   الانقباضي: "systolic",
   الانبساطي: "diastolic",
   النبض: "pulse",
+  الأكسجين: "oxygenPercent",
 } as const;
 export const actions = [
   "الضغط",
@@ -56,7 +57,7 @@ export function Form({
 }) {
   const { kind: k, record: r } = info;
   const p = data.profile;
-  const { refresh, prefs, update, go } = useApp();
+  const { refresh, prefs, update, go, base, convert } = useApp();
   const [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(false);
   const preview = demo;
@@ -185,22 +186,24 @@ export function Form({
               : undefined
           }
           min={
-            type === "number"
-              ? [
-                  "السعرات",
-                  "البروتين",
-                  "الكربوهيدرات",
-                  "الدهون",
-                  "الخطوات",
-                ].includes(label)
-                ? 0
-                : 0.01
-              : undefined
+            key
+              ? pressureLimits[key][0]
+              : type === "number"
+                ? [
+                    "السعرات",
+                    "البروتين",
+                    "الكربوهيدرات",
+                    "الدهون",
+                    "الخطوات",
+                  ].includes(label)
+                  ? 0
+                  : 0.01
+                : undefined
           }
           step={
             type === "number" ? (label === "الخطوات" ? 1 : "any") : undefined
           }
-          max={max}
+          max={key ? pressureLimits[key][1] : max}
         />
         {issue && (
           <small id={"error-" + key} className="field-error" role="alert">
@@ -245,7 +248,7 @@ export function Form({
     </label>
   );
   const when = (label: string, time?: string) => (
-    <div className="pair">
+    <div className="date-time">
       {field("تاريخ " + label, "date", day(time))}
       {field("وقت " + label, "time", wall(time))}
     </div>
@@ -279,8 +282,8 @@ export function Form({
           {num("الانبساطي", bp?.diastolic, "mmHg")}
         </div>
         <div className="pair">
-          {num("النبض", bp?.pulse, "bpm", false, maxPulse)}
-          {num("الأكسجين", bp?.oxygenPercent, "%", true, 100)}
+          {num("النبض", bp?.pulse, "bpm")}
+          {num("الأكسجين", bp?.oxygenPercent, "%", true)}
         </div>
         <label>
           الذراع (اختياري)
@@ -303,7 +306,6 @@ export function Form({
             استخدام آخر ذراع · {suggestion === "left" ? "اليسرى" : "اليمنى"}
           </button>
         )}
-        {field("ظروف القياس", "text", bp?.conditions, true)}
       </>
     ),
     الوزن: (
@@ -436,7 +438,7 @@ export function Form({
       <>
         {when("البداية", info.session?.startAt)}
         {!starting &&
-          (info.details === "إنهاء الجلسة" || info.session?.endAt) &&
+          (info.details === "إنهاء الصيام" || info.session?.endAt) &&
           when("النهاية", info.session?.endAt)}
       </>
     ),
@@ -590,14 +592,30 @@ export function Form({
           {select("وحدة الطول", ["cm", "in"], p?.height?.unit ?? prefs.length)}
         </div>
         <div className="pair">
+          {data.weights.length ? (
+            <label>
+              وزن البداية
+              <input
+                name="وزن البداية"
+                dir="ltr"
+                readOnly
+                disabled
+                value={base ? convert(kilos(base)) + " " + prefs.unit : "—"}
+              />
+            </label>
+          ) : (
+            num("وزن البداية", undefined, "", true)
+          )}
           {num("الوزن المستهدف", p?.targetWeight?.value, "", true)}
+        </div>
+        <div className="pair">
           {select(
             "وحدة الوزن",
             ["kg", "lb"],
             p?.targetWeight?.unit ?? prefs.unit,
           )}
+          {field("بداية المتابعة", "date", p?.trackingStart, true)}
         </div>
-        {field("بداية المتابعة", "date", p?.trackingStart, true)}
       </>
     ),
   };
@@ -611,7 +629,7 @@ export function Form({
           const message = pressureErrors({ [key]: input.valueAsNumber })[key];
           setIssues((prev) => ({
             ...prev,
-            [key]: message ?? "أدخل رقمًا أكبر من صفر",
+            [key]: message ?? "تحقق من القيمة",
           }));
           return;
         }
@@ -639,6 +657,9 @@ export function Form({
             systolic: Number(fd.get("الانقباضي")),
             diastolic: Number(fd.get("الانبساطي")),
             pulse: Number(fd.get("النبض")),
+            oxygenPercent: fd.get("الأكسجين")
+              ? Number(fd.get("الأكسجين"))
+              : undefined,
           });
           setIssues(issues);
           if (Object.keys(issues).length) {
@@ -729,9 +750,17 @@ export function Form({
               k === "الدواء" ? "بدء الوصفة" : "التسجيل",
               r?.measuredAt ?? recordedAt,
             )}
-          {["الضغط", "وجبة", "التحاليل", "حقنة", "النشاط", "النوم"].includes(
-            k,
-          ) && notes}
+          {k === "الضغط" && (
+            <details
+              className="measurement-details"
+              open={!!(bp?.conditions || bp?.notes)}
+            >
+              <summary>تفاصيل اختيارية</summary>
+              {field("ظروف القياس", "text", bp?.conditions, true)}
+              {notes}
+            </details>
+          )}
+          {["وجبة", "التحاليل", "حقنة", "النشاط", "النوم"].includes(k) && notes}
         </div>
       </div>
       {err && <p role="alert">{err}</p>}

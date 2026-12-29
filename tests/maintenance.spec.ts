@@ -14,7 +14,7 @@ async function shot(p: Page, name: string) {
   if (process.env.PC_MAINT_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready);
     await p.screenshot({
-      path: "review/1.0.1/screenshots/" + name + ".png",
+      path: "review/1.0.2/screenshots/" + name + ".png",
       animations: "disabled",
     });
   }
@@ -47,7 +47,7 @@ test("pressure direction, deliberate arm choice and general versus arm averages"
   await field("الانقباضي").fill("140");
   await field("النبض").fill("0");
   await click(p, "حفظ");
-  await expect(p.locator("#error-pulse")).toContainText("أكبر من صفر");
+  await expect(p.locator("#error-pulse")).toContainText("20");
   await field("النبض").fill("5000");
   await click(p, "حفظ");
   await expect(p.locator("#error-pulse")).toContainText("300");
@@ -164,7 +164,7 @@ test("Arabic backup guidance, local file name and restoration of unspecified arm
   await expect(p.getByText("نسخة-تجريبية.json")).toBeVisible();
   await shot(p, "restore-file");
   await click(p, "فحص النسخة");
-  await expect(p.getByText(/التطبيق 1.0.1/)).toBeVisible();
+  await expect(p.getByText(/التطبيق 1.0.2/)).toBeVisible();
   await click(p, "تأكيد استبدال البيانات");
   await expect(p.locator(".hero")).toContainText("الذراع غير محددة");
 });
@@ -195,3 +195,174 @@ for (const theme of ["light", "dark"] as const) {
     }
   });
 }
+test("pressure and weight forms retain their dates, optional details and compact save control", async ({
+  page: p,
+}) => {
+  await open(p);
+  for (const kind of ["الضغط", "الوزن"]) {
+    await click(p, "تسجيل " + kind);
+    if (kind === "الضغط") {
+      await input(p, "الانقباضي").fill("135");
+      await input(p, "الانبساطي").fill("59");
+      await input(p, "النبض").fill("72");
+      const details = p.locator("dialog details.measurement-details");
+      await expect(details).not.toHaveAttribute("open", "");
+      await details.locator("summary").click();
+      await input(p, "ظروف القياس").fill("اختبار");
+      await input(p, "ملاحظات").fill("تفاصيل محفوظة");
+      await details.locator("summary").click();
+      await details.locator("summary").click();
+      await expect(input(p, "ملاحظات")).toHaveValue("تفاصيل محفوظة");
+      await details.locator("summary").click();
+    } else await input(p, "الوزن").fill("95");
+    for (const width of [320, 375, 390, 430]) {
+      await p.setViewportSize({ width, height: 844 });
+      const pair = p.locator("dialog .date-time");
+      const [date, time] = await pair
+        .locator("input")
+        .evaluateAll((nodes) =>
+          nodes.map((n) => n.getBoundingClientRect().toJSON()),
+        );
+      const bounds = await pair.boundingBox();
+      expect(date.x).toBeGreaterThanOrEqual(bounds!.x - 1);
+      expect(time.x).toBeGreaterThanOrEqual(bounds!.x - 1);
+      expect(Math.max(date.right, time.right)).toBeLessThanOrEqual(
+        bounds!.x + bounds!.width + 1,
+      );
+      expect(Math.abs(date.width - time.width)).toBeLessThan(1);
+      expect(
+        width === 320 ? time.top - date.bottom : date.left - time.right,
+      ).toBeGreaterThanOrEqual(10);
+      expect(
+        await p
+          .locator("dialog")
+          .evaluate((d) => d.scrollWidth <= d.clientWidth + 1),
+      ).toBe(true);
+      await expect(p.locator("dialog .save")).toHaveCSS("height", "44px");
+      if (width === 390) {
+        const label = kind === "الضغط" ? "pressure" : "weight";
+        await pair.scrollIntoViewIfNeeded();
+        await shot(p, label + "-full");
+        await p.setViewportSize({ width, height: 465 });
+        await input(p, "وقت التسجيل").focus();
+        await expect(input(p, "وقت التسجيل")).toBeFocused();
+        await shot(p, label + "-keyboard-viewport");
+        await p.setViewportSize({ width, height: 844 });
+      }
+    }
+    await save(p);
+    if (kind === "الضغط") {
+      await expect(p.locator(".hero .pressure-badge")).toHaveText("مرتفع");
+      await click(p, "الصحة");
+      await p.getByRole("button", { name: /135 \/ 59/ }).click();
+      await expect(
+        p.locator("dialog details.measurement-details"),
+      ).toHaveAttribute("open", "");
+      await expect(input(p, "ظروف القياس")).toHaveValue("اختبار");
+      await expect(input(p, "ملاحظات")).toHaveValue("تفاصيل محفوظة");
+      await click(p, "إغلاق");
+      await click(p, "الرئيسية");
+    } else {
+      await click(p, "الصحة");
+      await click(p, "الوزن");
+      await p.getByRole("button", { name: /95 kg/ }).click();
+      await expect(input(p, "تاريخ التسجيل")).toHaveValue("2026-04-06");
+      await expect(p.locator("dialog .date-time")).toBeVisible();
+      await click(p, "إغلاق");
+    }
+  }
+});
+test("initial weight is one measurement and subsequent profile edits keep history", async ({
+  page: p,
+}) => {
+  await open(p);
+  await click(p, "إعداد PulseCore");
+  await click(p, "إعداد الملف الشخصي");
+  await p.clock.setFixedTime(new Date("2026-04-06T12:00:15Z"));
+  await input(p, "وزن البداية").fill("100");
+  await input(p, "الوزن المستهدف").fill("80");
+  await save(p);
+  await p.clock.setFixedTime(new Date("2026-04-06T12:00:30Z"));
+  await click(p, "تسجيل الوزن");
+  await input(p, "الوزن").fill("95");
+  await save(p);
+  await click(p, "الملف الشخصي");
+  await expect(p.locator(".goal-ring")).toContainText("25%");
+  await expect(p.locator(".goal-values")).toContainText("-5 kg · -5%");
+  await expect(p.locator(".goal-values")).toContainText("15 kg");
+  await shot(p, "weight-goal");
+  await click(p, "تعديل الملف");
+  await expect(input(p, "وزن البداية")).toBeDisabled();
+  await expect(input(p, "وزن البداية")).toHaveValue("100 kg");
+  await input(p, "الاسم").fill("اختبار");
+  await save(p);
+  await click(p, "الصحة");
+  await click(p, "الوزن");
+  await expect(
+    p.locator("button.row").filter({ hasText: /\d+ kg/ }),
+  ).toHaveCount(2);
+});
+test("reset requires confirmation, allows backup and clears a second open window", async ({
+  page: p,
+  context,
+}) => {
+  await open(p);
+  await click(p, "تسجيل الماء");
+  await click(p, "250 مل");
+  await save(p);
+  await click(p, "الملف الشخصي");
+  await click(p, "تعديل الملف");
+  await input(p, "الاسم").fill("تجريبي");
+  await save(p);
+  const remove = "حذف الملف الشخصي وجميع البيانات المحلية";
+  await click(p, remove);
+  await shot(p, "delete-confirmation");
+  await click(p, "إلغاء");
+  await expect(p.locator("main")).toContainText("تجريبي");
+  await click(p, remove);
+  await click(p, "تصدير نسخة JSON قبل الحذف");
+  const dl = p.waitForEvent("download");
+  await click(p, "تنزيل الملف");
+  expect(
+    JSON.parse(await readFile(await (await dl).path(), "utf8")).stores
+      .water_logs,
+  ).toHaveLength(1);
+  await expect(p.locator("dialog")).toHaveCount(0);
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(other.locator(".hero")).toBeVisible();
+  await expect(other.locator("main")).toContainText("تجريبي");
+  await click(other, "تسجيل الوزن");
+  await click(p, remove);
+  await click(p, "تأكيد حذف جميع البيانات");
+  for (const tab of [p, other]) {
+    await expect(tab.locator(".intro")).toBeVisible();
+    await expect(tab.locator("dialog")).toHaveCount(0);
+    await tab.reload();
+    await expect(tab.locator(".intro")).toBeVisible();
+    const counts = await tab.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const r = indexedDB.open("PulseCoreDB");
+        r.onsuccess = () => resolve(r.result);
+      });
+      const counts = await Promise.all(
+        Array.from(
+          db.objectStoreNames,
+          (k) =>
+            new Promise<number>((resolve) => {
+              const r = db.transaction(k).objectStore(k).count();
+              r.onsuccess = () => resolve(r.result);
+            }),
+        ),
+      );
+      db.close();
+      return counts;
+    });
+    expect(counts).toEqual(Array(14).fill(0));
+    expect(
+      await tab.evaluate(() =>
+        Object.keys(localStorage).filter((x) => x.startsWith("pulse.")),
+      ),
+    ).toEqual([]);
+  }
+});

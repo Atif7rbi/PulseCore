@@ -36,7 +36,7 @@ test("six modules, daily totals, offline reopening, timeline and complete JSON",
   await fill(p, "اسم الوجبة", "وجبة اختبار");
   await select(p, "الوجبة", "فطور");
   await fill(p, "الأطعمة", "خبز وفاكهة");
-  await p.locator("summary").click();
+  await p.locator("dialog summary").click();
   await fill(p, "البروتين", "6.5");
   await fill(p, "السعرات", "200");
   await fill(p, "ملاحظات", "ملاحظة تجريبية");

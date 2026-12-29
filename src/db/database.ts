@@ -126,6 +126,11 @@ export class LocalRecords {
       };
     });
   }
+  async clearAll() {
+    await this.atomic(async () => {
+      for (const table of this.db.tables) await table.clear();
+    });
+  }
   async replaceAll(stores: Record<Store, Rows[Store][]>) {
     await this.atomic(async () => {
       for (const table of this.db.tables) {

@@ -13,6 +13,7 @@ import {
   type Data,
 } from "./data";
 import { LocalRecords } from "../db/database";
+import { weightProgress } from "./measurements";
 import { defaultRules } from "./reminders";
 import type { Settings, ReminderRules } from "../db/models";
 import type { FormInfo } from "./forms";
@@ -156,6 +157,35 @@ function read() {
   }
 }
 const backupKey = "pulse.backup-download-started";
+const resetChannel = "pulse.reset";
+export async function resetLocalData() {
+  const db = new LocalRecords();
+  await db.open();
+  try {
+    await db.clearAll();
+  } finally {
+    db.close();
+  }
+  try {
+    for (const item of [
+      key,
+      backupKey,
+      "pulse.preview",
+      "pulse.reminder-status",
+    ])
+      localStorage.removeItem(item);
+    localStorage.setItem(resetChannel, crypto.randomUUID());
+    localStorage.removeItem(resetChannel);
+  } catch {
+    // The database is already empty. Notify other windows independently.
+  }
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(resetChannel);
+    channel.postMessage("reset");
+    channel.close();
+  }
+  location.reload();
+}
 function readBackupStarted() {
   try {
     const value = localStorage.getItem(backupKey);
@@ -188,11 +218,21 @@ export function useModel() {
   }
   useEffect(() => {
     if (demo) return;
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(resetChannel)
+        : undefined;
+    const reload = () => location.reload();
+    channel?.addEventListener("message", reload);
     const sync = (event: StorageEvent) => {
+      if (event.key === resetChannel && event.newValue && !channel) reload();
       if (event.key === backupKey) setBackupStarted(readBackupStarted());
     };
     window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+    return () => {
+      channel?.close();
+      window.removeEventListener("storage", sync);
+    };
   }, []);
   useEffect(() => {
     if (!saved) return;
@@ -287,8 +327,10 @@ export function useModel() {
   const bp = [...data.bp].sort((a, b) =>
       b.measuredAt.localeCompare(a.measuredAt),
     ),
-    weights = [...data.weights].sort((a, b) =>
-      b.measuredAt.localeCompare(a.measuredAt),
+    weights = [...data.weights].sort(
+      (a, b) =>
+        b.measuredAt.localeCompare(a.measuredAt) ||
+        b.createdAt.localeCompare(a.createdAt),
     );
   const p = data.profile,
     b = bp[0],
@@ -296,26 +338,15 @@ export function useModel() {
     unit = prefs.unit,
     convert = (v: number) => number(v * (unit === "lb" ? 1 / 0.45359237 : 1));
   const current = w ? kilos(w) : undefined,
-    base = p?.trackingStart
-      ? weights.filter((x) => day(x.measuredAt) >= p.trackingStart!).at(-1)
-      : undefined,
+    base = weights
+      .filter((x) => !p?.trackingStart || day(x.measuredAt) >= p.trackingStart)
+      .at(-1),
     target = p?.targetWeight ? kg(p.targetWeight) : undefined;
-  const progress =
-    base && current && target && kilos(base) === target
-      ? current === target
-        ? 100
-        : 0
-      : base && current && target && kilos(base) !== target
-        ? Math.max(
-            0,
-            Math.min(
-              100,
-              Math.round(
-                (100 * (current - kilos(base))) / (target - kilos(base)),
-              ),
-            ),
-          )
-        : undefined;
+  const { progress, change, percent, remaining } = weightProgress(
+    base && kilos(base),
+    current,
+    target,
+  );
   const bmi =
     p?.height && current
       ? number(
@@ -352,6 +383,9 @@ export function useModel() {
     base,
     target,
     progress,
+    change,
+    percent,
+    remaining,
     unit,
     convert,
     bmi,

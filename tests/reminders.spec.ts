@@ -24,7 +24,7 @@ async function save(p: Page) {
   await click(p, "حفظ");
   await expect(p.locator("dialog")).toHaveCount(0);
 }
-test("independent meal clock and manual session recover offline; hourly cards remain browsable", async ({
+test("manual session recovers independently of meals; hourly cards remain browsable", async ({
   page: p,
   context,
 }) => {
@@ -43,7 +43,7 @@ test("independent meal clock and manual session recover offline; hourly cards re
   await save(p);
   await click(p, "الصيام المتقطع");
   await expect(p.locator(".dial")).toHaveText("00:45:00");
-  await expect(p.locator(".meal-clock")).toContainText("00:10:00");
+  await expect(p.getByText("آخر وجبة مسجّلة")).toHaveCount(0);
   await p.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
@@ -54,7 +54,13 @@ test("independent meal clock and manual session recover offline; hourly cards re
   await p.reload();
   await click(p, "نمط الحياة");
   await expect(p.locator(".dial")).toHaveText("01:05:00");
-  await expect(p.locator(".meal-clock")).toContainText("00:30:00");
+  await expect(p.locator(".fasting-context")).toContainText("الإنسولين");
+  await p.locator(".fasting-context summary").click();
+  await expect(p.locator(".fasting-context")).toContainText(
+    "غير مثبت عند البشر",
+  );
+  await expect(button(p, "إنهاء الصيام")).toBeVisible();
+  await p.locator(".fasting-context summary").click();
   await shot(p, "session");
   await click(p, "تعرّف أكثر");
   await expect(p.locator(".education h2")).toHaveText("تنظيم الجلوكوز");
@@ -69,10 +75,10 @@ test("independent meal clock and manual session recover offline; hourly cards re
   await p.clock.setFixedTime(new Date("2026-04-06T13:15:00Z"));
   await expect(p.locator(".education h2")).toHaveText("الإنسولين");
   await click(p, "الصيام المتقطع");
-  await click(p, "إنهاء الجلسة");
+  await click(p, "إنهاء الصيام");
   await save(p);
   await expect(p.locator(".dial")).toHaveText("00:00:00");
-  await expect(p.locator(".meal-clock")).toContainText("01:25:00");
+  await expect(p.locator(".fasting-context")).toContainText("اقرأ المزيد");
   await expect(p.getByText(/النهاية ·/)).toBeVisible();
 });
 test("configured reminders evaluate on resume, deduplicate and respect dismissal and settings", async ({

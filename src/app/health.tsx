@@ -14,7 +14,18 @@ import { useApp } from "./model";
 import { daily, compareLabs, weekStart } from "./history";
 import { demo, day, date, kilos, number, armLabel } from "./data";
 import { Chart, Glyph, Tabs, Row, Empty, Add } from "./ui";
-import type { BloodPressure } from "../db/models";
+import { pressureErrors, type BloodPressure } from "../db/models";
+import { homePressure } from "./measurements";
+function PressureBadge({ reading }: { reading: BloodPressure }) {
+  if (Object.keys(pressureErrors(reading)).length)
+    return <span className="pressure-badge">راجع الإدخال</span>;
+  const label = homePressure(reading);
+  return (
+    <span className="pressure-badge" data-level={label}>
+      {label}
+    </span>
+  );
+}
 export function Pressure() {
   const { bp, b, stamp, edit, go } = useApp();
   const readings = bp.slice(0, 14).reverse();
@@ -44,7 +55,10 @@ export function Pressure() {
               "— / —"
             )}
           </div>
-          <small dir="ltr">mmHg</small>
+          <div className="pressure-unit">
+            <small dir="ltr">mmHg</small>
+            {b && <PressureBadge reading={b} />}
+          </div>
         </div>
         {b && (
           <div className="trend">
@@ -117,6 +131,9 @@ export function Goals({ full = false }: { full?: boolean }) {
     unit,
     convert,
     progress,
+    change,
+    percent,
+    remaining,
     weights,
     base,
     bmi,
@@ -143,40 +160,69 @@ export function Goals({ full = false }: { full?: boolean }) {
           </bdi>
         </div>
       </div>
-      {progress !== undefined ? (
-        <>
-          <progress max={100} value={progress} />
-          <div className="between">
-            <small>
-              البداية ·{" "}
-              <bdi>
-                {base && convert(kilos(base))} {unit}
-              </bdi>
-            </small>
-            <strong>{progress}% نحو الهدف</strong>
+      <div className="goal-summary">
+        <div
+          className="goal-ring"
+          style={{
+            background:
+              "conic-gradient(var(--accent) " +
+              (progress ?? 0) +
+              "%, var(--soft) 0)",
+          }}
+        >
+          <div>
+            <bdi>{progress === undefined ? "—" : progress + "%"}</bdi>
+            <small>نحو الهدف</small>
           </div>
-        </>
-      ) : (
-        <button className="link" onClick={() => go("الملف الشخصي")}>
-          راجع الهدف وتاريخ بداية المتابعة
-        </button>
-      )}
-      {full ? (
-        <>
-          <Row title="مؤشر كتلة الجسم" end={bmi ?? "—"} />
-          <Row title="بداية المتابعة" end={p?.trackingStart ?? "—"} />
+        </div>
+        <div className="goal-values">
           <Row
-            title="التغير منذ البداية"
+            title="وزن البداية"
             end={
-              current && base ? (
+              base ? (
                 <bdi>
-                  {convert(current - kilos(base))} {unit}
+                  {convert(kilos(base))} {unit}
                 </bdi>
               ) : (
                 "—"
               )
             }
           />
+          <Row
+            title="التغيّر منذ البداية"
+            end={
+              change === undefined ? (
+                "—"
+              ) : (
+                <bdi dir="ltr">
+                  {convert(change)} {unit} · {percent}%
+                </bdi>
+              )
+            }
+          />
+          <Row
+            title="المتبقي للهدف"
+            end={
+              remaining === undefined ? (
+                "—"
+              ) : (
+                <bdi>
+                  {convert(remaining)} {unit}
+                </bdi>
+              )
+            }
+          />
+        </div>
+      </div>
+      {target === undefined && (
+        <button className="link" onClick={() => go("الملف الشخصي")}>
+          تحديد الوزن المستهدف
+        </button>
+      )}
+      {full ? (
+        <>
+          <Row title="مؤشر كتلة الجسم" end={bmi ?? "—"} />
+          <Row title="بداية المتابعة" end={p?.trackingStart ?? "—"} />
           <Row
             title="مقارنة بالقراءة السابقة"
             end={
@@ -290,6 +336,34 @@ export function Health() {
             />
             {pressure ? (
               <>
+                <details className="pressure-guide">
+                  <summary>كيف تُصنّف القراءة؟</summary>
+                  <small>
+                    وفق NHS لقياس الضغط المنزلي لدى البالغين. تُصنّف القراءة
+                    مرتفعة عند 135 انقباضيًا أو 85 انبساطيًا فأكثر. إذا لم يتحقق
+                    الارتفاع، تُصنّف منخفضة دون 90 أو 60، وطبيعية فيما بينهما.
+                    الشارة تصف القراءة وحدها ولا تشخّص حالة.
+                  </small>
+                  <small>
+                    حدود الإدخال للتحقق من الأخطاء فقط. الانقباضي 50–300
+                    والانبساطي 30–200 mmHg، والنبض 20–300 في الدقيقة والأكسجين
+                    1–100٪.
+                  </small>
+                  <a
+                    href="https://www.nhs.uk/conditions/high-blood-pressure/"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    NHS · الضغط المرتفع
+                  </a>
+                  <a
+                    href="https://www.nhs.uk/conditions/low-blood-pressure-hypotension/"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    NHS · الضغط المنخفض
+                  </a>
+                </details>
                 <Row
                   title="متوسط الضغط"
                   end={<bdi dir="ltr">{avgBP(recent)} mmHg</bdi>}
@@ -340,9 +414,12 @@ export function Health() {
                   "weight" in r ? (
                     r.weight + " " + r.unit
                   ) : (
-                    <bdi dir="ltr">
-                      {r.systolic} / {r.diastolic} mmHg
-                    </bdi>
+                    <>
+                      <bdi dir="ltr">
+                        {r.systolic} / {r.diastolic} mmHg
+                      </bdi>
+                      <PressureBadge reading={r} />
+                    </>
                   )
                 }
                 info={
