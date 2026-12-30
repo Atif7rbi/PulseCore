@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client, Receiver } from "@upstash/qstash";
 import { z } from "zod";
-import { Scheduler, type Subscription } from "./push.ts";
+import { Scheduler, type Owner, type Subscription } from "./push.ts";
 import type { Job, PushKind } from "../src/app/push-schedule";
 
 type Ticket = {
@@ -44,8 +44,13 @@ export function qstash(token: string, url: string, baseUrl?: string): Queue {
 export class ReminderQueue extends Scheduler {
   private queue: Queue;
   private clock: () => number;
-  constructor(path: string, queue: Queue, clock = Date.now) {
-    super(path);
+  constructor(
+    path: string,
+    queue: Queue,
+    clock = Date.now,
+    initial: Owner = "qstash",
+  ) {
+    super(path, initial);
     this.queue = queue;
     this.clock = clock;
     this.db.exec(`CREATE TABLE IF NOT EXISTS wakeups(
@@ -54,6 +59,42 @@ export class ReminderQueue extends Scheduler {
     )`);
   }
 
+  // Both workers share the same SQLite file and the same occurrence ledger.
+  async prepare() {
+    const devices = this.db
+      .prepare("SELECT id FROM devices UNION SELECT device FROM wakeups")
+      .all();
+    for (const { id } of devices) await this.sync(String(id));
+  }
+  async switchOwner(owner: Owner) {
+    if (owner === "qstash") await this.prepare();
+    const retired = this.transaction(() => {
+      if (owner === "qstash") {
+        const devices = this.db.prepare("SELECT id,jobs FROM devices").all();
+        const ready = this.db.prepare(
+          "SELECT 1 FROM wakeups WHERE device=? AND kind=? AND at=? AND message IS NOT NULL",
+        );
+        for (const device of devices) {
+          const jobs: Job[] = JSON.parse(String(device.jobs));
+          if (jobs.some((j) => !ready.get(String(device.id), j.kind, j.at)))
+            throw new Error("Incomplete schedule");
+        }
+      }
+      this.db
+        .prepare("UPDATE dispatch_control SET owner=? WHERE slot=1")
+        .run(owner);
+      if (owner === "qstash") return [];
+      const retired = this.db
+        .prepare("SELECT message FROM wakeups WHERE message IS NOT NULL")
+        .all();
+      this.db.exec("DELETE FROM wakeups");
+      return retired;
+    });
+    const cancelled = await Promise.allSettled(
+      retired.map((row) => this.queue.cancel(String(row.message))),
+    );
+    return cancelled.filter((result) => result.status === "rejected").length;
+  }
   // The database is authoritative. A remote wake-up cannot carry health data
   // or override a later edit. Only the random reference goes to QStash.
   async sync(device: string) {
@@ -99,6 +140,7 @@ export class ReminderQueue extends Scheduler {
       .prepare("SELECT * FROM wakeups WHERE ref=?")
       .get(ref) as Ticket | undefined;
     if (!ticket) return "stale";
+    if (this.owner() !== "qstash") return "standby";
     const now = this.clock();
     if (now < ticket.at) {
       // A far-future event may require a renewal before the final date.
@@ -145,6 +187,6 @@ export function signedCallback(
       return 400;
     }
     const outcome = await scheduler.dispatch(ref, send);
-    return outcome === "failed" ? 503 : 204;
+    return outcome === "failed" || outcome === "standby" ? 503 : 204;
   };
 }

@@ -99,14 +99,24 @@ export function payload(job: Job, hidden: boolean) {
         : labels[job.kind],
   });
 }
+export type Owner = "legacy" | "qstash";
 export class Scheduler {
   protected db: DatabaseSync;
-  constructor(path: string) {
+  constructor(path: string, initial: Owner = "legacy") {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA busy_timeout=3000;
+      CREATE TABLE IF NOT EXISTS dispatch_control(slot INTEGER PRIMARY KEY CHECK(slot=1),owner TEXT NOT NULL CHECK(owner IN ('legacy','qstash')));
       CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,endpoint TEXT UNIQUE,subscription TEXT,hidden INTEGER,jobs TEXT);
       CREATE TABLE IF NOT EXISTS sent(id TEXT,kind TEXT,at INTEGER,PRIMARY KEY(id,kind,at));
       CREATE TABLE IF NOT EXISTS revoked(id TEXT PRIMARY KEY,at INTEGER);`);
+    this.db
+      .prepare("INSERT OR IGNORE INTO dispatch_control VALUES(1,?)")
+      .run(initial);
+  }
+  owner(): Owner {
+    return this.db
+      .prepare("SELECT owner FROM dispatch_control WHERE slot=1")
+      .get()!.owner as Owner;
   }
   close() {
     this.db.close();
@@ -175,6 +185,7 @@ export class Scheduler {
         job: Job;
         revision: string;
       }[] = [];
+      if (this.owner() !== (target ? "qstash" : "legacy")) return queue;
       this.db.prepare("DELETE FROM sent WHERE at<?").run(now - 24 * hour);
       this.db.prepare("DELETE FROM revoked WHERE at<?").run(now - 24 * hour);
       for (const device of this.db

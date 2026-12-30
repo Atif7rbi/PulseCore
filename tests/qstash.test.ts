@@ -1,12 +1,18 @@
+import { queueService } from "../server/qstash-service";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   ReminderQueue,
   signedCallback,
   wakeAt,
   type Queue,
 } from "../server/qstash";
-import { hash } from "../server/push";
+import { hash, Scheduler } from "../server/push";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Job } from "../src/app/push-schedule";
 
 const week = 7 * 86400000;
@@ -164,4 +170,121 @@ test("the signed callback only processes its own job, including simultaneous tim
   await callback(second, signed(second));
   expect(sent).toHaveLength(2);
   expect(published).toHaveLength(4);
+});
+
+test("handoff and rollback share the original device, its schedule and its sent ledger", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pulse-handoff-"));
+  const path = join(dir, "push.sqlite");
+  const legacy = new Scheduler(path);
+  const active = new ReminderQueue(path, queue, () => now);
+  const db = new DatabaseSync(path);
+  const send = async (_: unknown, payload: string) => {
+    sent.push({ at: JSON.parse(payload).at, started: now });
+    expect(JSON.parse(payload).body).toBe("لديك تذكير");
+  };
+  const receive = signedCallback(active, send, url, signing, next);
+  const original = { subscription, hidden: true, jobs: [weekJob] };
+  try {
+    expect(legacy.replace(token, original, true)).toBe(true);
+    const rows = () => db.prepare("SELECT * FROM devices").all();
+    const before = rows();
+    await active.prepare();
+    expect(rows()).toEqual(before);
+    const input = body(published[0]!.ref);
+    now = start;
+    expect(await receive(input, signed(input))).toBe(503);
+    expect(sent).toHaveLength(0);
+    await active.switchOwner("qstash");
+    expect(rows()).toEqual(before);
+    await Promise.all([
+      legacy.tick(now, send),
+      receive(input, signed(input)),
+      receive(input, signed(input)),
+    ]);
+    expect(sent).toEqual([{ at: start, started: now }]);
+    const nextInput = body(published.at(-1)!.ref);
+    const after = rows();
+    expect(JSON.parse(String(after[0]!.jobs))[0].at).toBe(start + week);
+    expect(await active.switchOwner("legacy")).toBe(0);
+    expect(rows()).toEqual(after);
+    expect(db.prepare("SELECT count(*) AS n FROM sent").get()!.n).toBe(1);
+    expect(legacy.replace(token, original, false)).toBe(true);
+    await legacy.tick(now, send);
+    expect(sent).toHaveLength(1);
+    now = start + week;
+    await Promise.all([
+      receive(nextInput, signed(nextInput)),
+      legacy.tick(now, send),
+    ]);
+    expect(sent.map((s) => s.at)).toEqual([start, start + week]);
+    expect(cancelled).toContain(published.at(-1)!.ref);
+  } finally {
+    db.close();
+    active.close();
+    legacy.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("an incomplete queue leaves the legacy sender active", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pulse-stage-"));
+  const path = join(dir, "push.sqlite");
+  const legacy = new Scheduler(path);
+  const active = new ReminderQueue(path, queue, () => now);
+  try {
+    legacy.replace(
+      token,
+      { subscription, hidden: false, jobs: [weekJob] },
+      true,
+    );
+    queue.publish = async () => {
+      throw new Error("unavailable");
+    };
+    await expect(active.switchOwner("qstash")).rejects.toThrow();
+    expect(active.owner()).toBe("legacy");
+    expect((await legacy.tick(start, async () => {})).delivered).toBe(1);
+  } finally {
+    active.close();
+    legacy.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("the production route stays in standby on first open, including the Passenger alias", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pulse-standby-"));
+  const origin = new URL(url).origin;
+  writeFileSync(
+    join(dir, "qstash.json"),
+    JSON.stringify({ token, currentSigningKey: signing, nextSigningKey: next }),
+  );
+  writeFileSync(
+    join(dir, "vapid.json"),
+    JSON.stringify({ publicKey: "test", privateKey: "test" }),
+  );
+  writeFileSync(join(dir, "enrollment"), token);
+  const service = queueService(dir, origin, "push.sqlite");
+  const legacy = new Scheduler(join(dir, "push.sqlite"));
+  try {
+    expect(legacy.owner()).toBe("legacy");
+    await new Promise<void>((resolve) =>
+      service.listen(0, "127.0.0.1", resolve),
+    );
+    const port = (service.address() as AddressInfo).port;
+    const input = body(randomUUID());
+    for (const path of ["/qstash", "/push/qstash"]) {
+      const post = (signature: string) =>
+        fetch("http://127.0.0.1:" + port + path, {
+          method: "POST",
+          headers: { "upstash-signature": signature },
+          body: input,
+        });
+      expect((await post("")).status).toBe(401);
+      expect((await post(signed(input))).status).toBe(204);
+    }
+    expect(legacy.owner()).toBe("legacy");
+  } finally {
+    await new Promise<void>((resolve) => service.close(() => resolve()));
+    legacy.close();
+    rmSync(dir, { recursive: true });
+  }
 });
