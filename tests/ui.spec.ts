@@ -265,3 +265,73 @@ test("contrast, long labels and preview sheets at narrow width", async ({
   await button(p, "فترة مخصصة").click();
   await layout(p);
 });
+
+test("the health timeline groups all ten types and exposes their individual histories", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 844 });
+  await p.goto(url);
+  const timeline = p.locator(".timeline");
+  const cards = timeline.locator(":scope > .row");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({ hasText: "شرب الماء" })).toHaveCount(1);
+  await button(p, "عرض الكل").click();
+  await expect(cards).toHaveCount(10);
+  await expect(cards.filter({ hasText: "تذكير" })).toHaveCount(0);
+  const expected = [
+    ["ضغط الدم", 30],
+    ["الوزن", 16],
+    ["الصيام المتقطع", 2],
+    ["التحاليل الطبية", 2],
+    ["شرب الماء", 2],
+    ["الأدوية", 1],
+    ["الوجبات والمشروبات", 1],
+    ["النوم", 1],
+    ["النشاط والمشي", 1],
+    ["الحقن", 1],
+  ] as const;
+  for (const [kind, count] of expected) {
+    const summary = cards.filter({ hasText: kind });
+    await expect(summary).toHaveCount(1);
+    await expect(summary).toContainText(
+      (kind === "الصيام المتقطع" ? "عرض كل الجلسات" : "عرض كل السجلات") +
+        " (" +
+        count +
+        ")",
+    );
+    await summary.click();
+    const dialog = p.getByRole("dialog", { name: kind, exact: true });
+    await expect(dialog.locator(".row")).toHaveCount(count);
+    if (kind === "ضغط الدم") {
+      await expect(dialog.locator(".row").first()).toContainText("118/76");
+      await expect(dialog.locator(".row").last()).toContainText("127/77");
+    }
+    if (kind === "الصيام المتقطع") {
+      await expect(dialog.locator(".row").first()).toContainText("مستمرة");
+      await expect(dialog.locator(".row").last()).toContainText("انتهت");
+    }
+    await layout(p);
+    await button(p, "إغلاق").click();
+    await expect(dialog).toHaveCount(0);
+  }
+  for (const colorScheme of ["light", "dark"] as const) {
+    await p.emulateMedia({ colorScheme });
+    await expect(p.locator("html")).toHaveAttribute("data-theme", colorScheme);
+    await layout(p);
+    if (process.env.PC_SHOTS && test.info().project.name === "chromium") {
+      await p.setViewportSize({ width: 390, height: 844 });
+      await p.evaluate(() => document.fonts.ready);
+      await p.screenshot({
+        path: "review/1.0.5/screenshots/timeline-" + colorScheme + ".png",
+        fullPage: true,
+        animations: "disabled",
+      });
+      await cards.filter({ hasText: "ضغط الدم" }).click();
+      await p.screenshot({
+        path: "review/1.0.5/screenshots/pressure-" + colorScheme + ".png",
+        animations: "disabled",
+      });
+      await button(p, "إغلاق").click();
+    }
+  }
+});

@@ -13,12 +13,12 @@ import { since, fastingContext } from "./session";
 import { useApp, signs, tones } from "./model";
 import { canMarkMissed } from "../db/occurrences";
 import { doseSlots } from "./reminders";
-import { day, elapsed, type Extra as EventRow } from "./data";
-import { Row, Add, Empty, Tabs, Glyph } from "./ui";
+import { day, elapsed, type Extra as EventRow, type Data } from "./data";
+import { Row, Add, Empty, Tabs, Glyph, Sheet } from "./ui";
 import { Extra } from "./health";
 import { validWeight } from "../db/models";
 import { pressureLabel, pressureNotes } from "./measurements";
-import type { Medication, Prescription } from "../db/models";
+import type { Medication, Prescription, MedicationLog } from "../db/models";
 function ActiveTimer({ start, full }: { start: string; full: boolean }) {
   const { stamp } = useApp();
   const [expanded, setExpanded] = useState(false);
@@ -274,6 +274,14 @@ const status = {
   missed: "فاتت الجرعة",
   skipped: "تم التخطي",
 };
+function doseForm(log: MedicationLog, stamp: (time: string) => string) {
+  return {
+    log,
+    slot: { medicationId: log.medicationId, scheduledAt: log.scheduledAt },
+    details: log.dosageSnapshot + " · " + stamp(log.scheduledAt),
+    initial: log.status === "taken" ? "تم التناول" : "فاتت الجرعة",
+  };
+}
 function schedule(p: Prescription) {
   return (
     p.dosage +
@@ -472,19 +480,7 @@ export function Medications() {
                       (x.takenAt ? " · التناول " + stamp(x.takenAt) : "")
                     }
                     end={status[x.status]}
-                    action={() =>
-                      edit("تناول", {
-                        log: x,
-                        slot: {
-                          medicationId: x.medicationId,
-                          scheduledAt: x.scheduledAt,
-                        },
-                        details:
-                          x.dosageSnapshot + " · " + stamp(x.scheduledAt),
-                        initial:
-                          x.status === "taken" ? "تم التناول" : "فاتت الجرعة",
-                      })
-                    }
+                    action={() => edit("تناول", doseForm(x, stamp))}
                   />
                 ))}
               </section>
@@ -511,39 +507,160 @@ export function Medications() {
     </>
   );
 }
-export function Timeline({ full = false }: { full?: boolean }) {
-  const { data, stamp, go, edit } = useApp();
-  const events: EventRow[] = [
-    ...data.extra.filter((x) => x.kind !== "تذكير"),
+const historyLabels: Record<string, string> = {
+  الضغط: "ضغط الدم",
+  الوزن: "الوزن",
+  الدواء: "الأدوية",
+  الصيام: "الصيام المتقطع",
+  وجبة: "الوجبات والمشروبات",
+  الماء: "شرب الماء",
+  النوم: "النوم",
+  النشاط: "النشاط والمشي",
+  التحاليل: "التحاليل الطبية",
+  حقنة: "الحقن",
+};
+
+type TimelineEvent = EventRow & {
+  id: string;
+  action?: () => void;
+  active?: boolean;
+  state?: string;
+};
+
+function timelineGroups(
+  data: Data,
+  edit: ReturnType<typeof useApp>["edit"],
+  stamp: (time: string) => string,
+) {
+  const events: TimelineEvent[] = [
+    ...data.extra
+      .filter((x) => x.kind !== "تذكير")
+      .map((x) => ({
+        ...x,
+        id: x.entry?.row.id ?? x.kind + x.time + x.title,
+        action: x.entry ? () => edit(x.kind, { entry: x.entry }) : undefined,
+      })),
     ...data.bp.map((x) => ({
+      id: x.id,
       time: x.measuredAt,
       kind: "الضغط",
       title: "ضغط الدم",
-      value: x.systolic + "/" + x.diastolic + " mmHg · " + pressureLabel(x),
+      value: x.systolic + "/" + x.diastolic + " mmHg",
+      state: pressureLabel(x),
       detail: pressureNotes(x),
+      action: () => edit("الضغط", { record: x }),
     })),
     ...data.weights.map((x) => ({
+      id: x.id,
       time: x.measuredAt,
       kind: "الوزن",
       title: "الوزن",
       value:
         x.weight + " " + x.unit + (validWeight(x) ? "" : " · راجع الإدخال"),
+      action: () => edit("الوزن", { record: x }),
     })),
     ...data.logs.map((x) => ({
+      id: x.id,
       time: x.takenAt ?? x.scheduledAt,
       kind: "الدواء",
-      title: status[x.status],
-      value: x.dosageSnapshot,
+      title: data.meds.find((m) => m.id === x.medicationId)?.name ?? "دواء",
+      value: status[x.status] + " · " + x.dosageSnapshot,
+      action: () => edit("تناول", doseForm(x, stamp)),
     })),
     ...data.fasts.map((x) => ({
+      id: x.id,
       time: x.endAt ?? x.startAt,
       kind: "الصيام",
       title: "الصيام المتقطع",
-      value: x.endAt ? "انتهت" : "بدأت",
+      active: !x.endAt,
+      value: x.endAt
+        ? "انتهت · " +
+          elapsed(
+            Math.floor((Date.parse(x.endAt) - Date.parse(x.startAt)) / 1000),
+          )
+        : "بدأت · مستمرة",
+      detail: x.endAt ? "البداية · " + stamp(x.startAt) : undefined,
+      action: () =>
+        edit("الصيام", {
+          session: x,
+          details: x.endAt ? "تعديل الجلسة" : "تعديل البداية",
+        }),
     })),
-  ].sort((a, b) => b.time.localeCompare(a.time));
+  ];
+  events.sort(
+    (a, b) =>
+      b.time.localeCompare(a.time) ||
+      (b.entry?.row.createdAt ?? "").localeCompare(
+        a.entry?.row.createdAt ?? "",
+      ),
+  );
+  const groups = new Map<string, TimelineEvent[]>();
+  for (const event of events) {
+    const rows = groups.get(event.kind) ?? [];
+    if (event.active) rows.unshift(event);
+    else rows.push(event);
+    groups.set(event.kind, rows);
+  }
+  return groups;
+}
+
+export function Timeline({ full = false }: { full?: boolean }) {
+  const { data, stamp, go, edit } = useApp();
+  const [selected, select] = useState<string>();
+  const groups = timelineGroups(data, edit, stamp);
+  const rows = selected ? groups.get(selected) : undefined;
+  const renderRow = (e: TimelineEvent, count?: number) => {
+    const label = historyLabels[e.kind]!;
+    const showAll = e.kind === "الصيام" ? "عرض كل الجلسات" : "عرض كل السجلات";
+    return (
+      <Row
+        key={count ? e.kind : e.id}
+        icon={signs[e.kind]}
+        tone={tones[e.kind]}
+        title={count && label !== e.title ? label + " · " + e.title : e.title}
+        info={
+          <>
+            {e.time.length === 10 ? <bdi>{e.time}</bdi> : stamp(e.time)}
+            {count ? (
+              <span className="timeline-link">
+                {showAll} ({count})
+              </span>
+            ) : e.detail ? (
+              <>
+                <br />
+                {e.detail}
+              </>
+            ) : null}
+          </>
+        }
+        action={
+          count
+            ? () => select(e.kind)
+            : e.action
+              ? () => {
+                  select(undefined);
+                  e.action?.();
+                }
+              : undefined
+        }
+        end={
+          <bdi
+            dir={e.kind === "الضغط" ? "ltr" : undefined}
+            className={
+              ["التحاليل", "النوم", "الضغط", "الوزن"].includes(e.kind)
+                ? ""
+                : "localized"
+            }
+          >
+            {e.value}
+            {e.state && <small dir="rtl">{e.state}</small>}
+          </bdi>
+        }
+      />
+    );
+  };
   return (
-    <section>
+    <section className="timeline">
       {!full && (
         <div className="between">
           <h3>السجل الصحي</h3>
@@ -552,29 +669,15 @@ export function Timeline({ full = false }: { full?: boolean }) {
           </button>
         </div>
       )}
-      {!events.length && <Empty>ستظهر أحداثك الصحية هنا</Empty>}
-      {events.slice(0, full ? events.length : 3).map((e, i) => (
-        <Row
-          icon={signs[e.kind]}
-          tone={tones[e.kind]}
-          key={i}
-          title={e.title}
-          info={e.time.length === 10 ? <bdi>{e.time}</bdi> : stamp(e.time)}
-          action={e.entry ? () => edit(e.kind, { entry: e.entry }) : undefined}
-          end={
-            <bdi
-              dir={e.kind === "الضغط" ? "ltr" : undefined}
-              className={
-                e.entry && e.kind !== "التحاليل" && e.kind !== "النوم"
-                  ? "localized"
-                  : ""
-              }
-            >
-              {e.value}
-            </bdi>
-          }
-        />
-      ))}
+      {!groups.size && <Empty>ستظهر أحداثك الصحية هنا</Empty>}
+      {Array.from(groups.values())
+        .slice(0, full ? groups.size : 3)
+        .map((group) => renderRow(group[0]!, group.length))}
+      {selected && rows && (
+        <Sheet title={historyLabels[selected]!} close={() => select(undefined)}>
+          {rows.map((event) => renderRow(event))}
+        </Sheet>
+      )}
     </section>
   );
 }

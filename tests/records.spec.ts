@@ -243,3 +243,34 @@ test("injection edit clears the former actual dose, preserves timestamp and supp
   await click(p, "تأكيد حذف السجل");
   await expect(p.getByText("لم تُسجّل أي بيانات لهذه الفترة")).toBeVisible();
 });
+
+test("the latest measurement is shown once and editing an older entry keeps both records", async ({
+  page: p,
+}) => {
+  await open(p);
+  for (const [weight, time] of [
+    ["90", "10:30"],
+    ["93", "08:30"],
+  ] as const) {
+    await click(p, "تسجيل الوزن");
+    await fill(p, "الوزن", weight);
+    await fill(p, "وقت التسجيل", time);
+    await save(p);
+  }
+  const latest = p.locator(".timeline > .row").filter({ hasText: "الوزن" });
+  await expect(latest).toHaveCount(1);
+  await expect(latest).toContainText("90 kg");
+  await latest.click();
+  const records = p.locator("dialog .row");
+  await expect(records).toHaveCount(2);
+  await expect(records.last()).toContainText("93 kg");
+  await records.last().click();
+  await expect(field(p, "الوزن")).toHaveValue("93");
+  await fill(p, "الوزن", "92");
+  await save(p);
+  await p.reload();
+  await expect(latest).toContainText("90 kg");
+  await latest.click();
+  await expect(records).toHaveCount(2);
+  await expect(records.last()).toContainText("92 kg");
+});

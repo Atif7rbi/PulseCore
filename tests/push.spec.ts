@@ -257,3 +257,27 @@ test("offline local erasure retains only a pending remote revocation until the s
     await p.evaluate(() => localStorage.getItem("pulse.push-cancel")),
   ).toBeNull();
 });
+
+test("a transient sync failure recovers automatically using the latest settings", async ({
+  page: p,
+}) => {
+  const { requests, disconnect, reconnect } = await mockDevice(p);
+  await management(p);
+  await click(p, "تفعيل إشعارات الآيفون");
+  await expect(p.getByText("الإشعارات مفعّلة")).toBeVisible();
+  await expect.poll(() => requests.length).toBeGreaterThanOrEqual(2);
+  disconnect();
+  await toggle(p, "إخفاء تفاصيل إشعارات شاشة القفل");
+  await expect(p.getByText("جارٍ تحديث المواعيد…")).toBeVisible();
+  reconnect();
+  await expect.poll(() => requests.at(-1)?.body?.hidden).toBe(true);
+  await expect(p.getByText("الإشعارات مفعّلة")).toBeVisible();
+  await expect(button(p, "إعادة المحاولة")).toHaveCount(0);
+  disconnect();
+  await toggle(p, "إخفاء تفاصيل إشعارات شاشة القفل");
+  await expect(button(p, "إعادة المحاولة")).toBeVisible();
+  reconnect();
+  await click(p, "إعادة المحاولة");
+  await expect(p.getByText("الإشعارات مفعّلة")).toBeVisible();
+  expect(requests.at(-1)?.body?.hidden).toBe(false);
+});

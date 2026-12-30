@@ -38,7 +38,32 @@ async function request(token: string, body?: string, enrollment?: string) {
   });
   if (response.status === 403 && body && enrollment === undefined)
     throw new Error("revoked");
+  if (response.status === 429 || response.status >= 500)
+    throw new TransientSyncError();
   if (response.status !== 204) throw new Error("Push sync failed");
+}
+class TransientSyncError extends Error {}
+
+async function syncSchedule(
+  token: string,
+  body: string,
+  current: () => boolean,
+) {
+  for (let attempt = 0; current(); attempt++) {
+    try {
+      await request(token, body);
+      return;
+    } catch (error) {
+      const retryable =
+        error instanceof TransientSyncError ||
+        error instanceof TypeError ||
+        (error instanceof DOMException &&
+          ["TimeoutError", "AbortError"].includes(error.name));
+      if (!retryable || attempt >= 2) throw error;
+      if (!current()) return;
+      await new Promise((resolve) => setTimeout(resolve, 800 * 2 ** attempt));
+    }
+  }
 }
 // Serialize updates and revocation so an earlier write cannot re-enable a disabled device.
 let operations = Promise.resolve();
@@ -196,13 +221,14 @@ export function usePush() {
         ? pushSchedule(data, prefs.rules, Date.now())
         : [];
       const { endpoint, keys } = sub.toJSON();
-      await request(
+      await syncSchedule(
         key,
         JSON.stringify({
           subscription: { endpoint, keys },
           hidden: hidden || prefs.hide,
           jobs,
         }),
+        () => current && read(deviceKey) === key && !read(pendingKey),
       );
     })
       .then(() => {

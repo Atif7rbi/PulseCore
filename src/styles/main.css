@@ -1096,3 +1096,41 @@ input[aria-invalid="true"] {
   flex-wrap: wrap;
   padding-block: 6px;
 }
+
+.timeline .row {
+  align-items: flex-start;
+  padding-block: 12px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.timeline .row .grow {
+  flex: 1;
+  min-width: 0;
+}
+.timeline .row > bdi {
+  max-width: 38%;
+  white-space: normal;
+  text-align: end;
+}
+.timeline .row > svg {
+  align-self: center;
+}
+.timeline-link {
+  display: block;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--accent);
+  margin-top: 4px;
+  font-weight: 600;
+}
+@media (max-width: 379px) {
+  .timeline .row {
+    flex-wrap: wrap;
+  }
+  .timeline .row > bdi {
+    order: 1;
+    max-width: none;
+    flex-basis: 100%;
+    text-align: right;
+  }
+}

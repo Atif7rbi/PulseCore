@@ -14,7 +14,7 @@ async function shot(p: Page, name: string) {
   if (process.env.PC_MAINT_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready);
     await p.screenshot({
-      path: "review/1.0.4/screenshots/" + name + ".png",
+      path: "review/1.0.5/screenshots/" + name + ".png",
       animations: "disabled",
     });
   }
@@ -203,7 +203,7 @@ test("Arabic backup guidance, local file name and restoration of unspecified arm
   await expect(p.getByText("نسخة-تجريبية.json")).toBeVisible();
   await shot(p, "restore-file");
   await click(p, "فحص النسخة");
-  await expect(p.getByText(/التطبيق 1.0.4/)).toBeVisible();
+  await expect(p.getByText(/التطبيق 1.0.5/)).toBeVisible();
   await click(p, "تأكيد استبدال البيانات");
   await expect(p.locator(".hero")).toContainText("الذراع غير محددة");
 });
