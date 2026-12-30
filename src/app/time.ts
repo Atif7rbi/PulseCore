@@ -22,7 +22,8 @@ export const date = (v: string) =>
     day: "numeric",
   });
 export const kg = (w: { value: number; unit: string }) => toKg(w.value, w.unit);
-export const kilos = (w: Weight) => kg({ value: w.weight, unit: w.unit });
+export const kilos = (w: Pick<Weight, "weight" | "unit">) =>
+  kg({ value: w.weight, unit: w.unit });
 export const number = (n: number) => Number(n.toFixed(1));
 export const clock = (t: string, h12: boolean) =>
   h12

@@ -27,6 +27,7 @@ import {
   pressureLabel,
   pressureNotes,
   pressureSeries,
+  weightPeriod,
   excluded,
 } from "./measurements";
 function PressureBadge({ reading }: { reading: BloodPressure }) {
@@ -178,7 +179,9 @@ function Delta({ n }: { n?: number }) {
   ) : null;
 }
 export function Pair() {
-  const { bp, validWeights, w, current, unit, convert, stamp, go } = useApp();
+  const { bp, weights, validWeights, w, current, unit, convert, stamp, go } =
+    useApp();
+  const weekly = weightPeriod(weights);
   const pulses = bp.filter(validPulse);
   return (
     <div className="pair">
@@ -211,8 +214,23 @@ export function Pair() {
                   : "—"}{" "}
               <small>{pulse ? "bpm" : unit}</small>
             </div>
-            <Chart mini label={title} values={values.reverse()} />
             <small>{item ? stamp(item.measuredAt) : "لا توجد قياسات"}</small>
+            {!pulse && (
+              <span className="weight-average">
+                <small>متوسط الوزن · آخر 7 أيام</small>
+                {weekly.meanKg === undefined ? (
+                  <small>لا توجد قراءات خلال آخر 7 أيام</small>
+                ) : (
+                  <span>
+                    <bdi dir="ltr">
+                      {convert(weekly.meanKg).toFixed(1)} {unit}
+                    </bdi>
+                    <small>عدد القراءات {weekly.count}</small>
+                  </span>
+                )}
+              </span>
+            )}
+            <Chart mini label={title} values={values.reverse()} />
           </button>
         );
       })}
@@ -353,8 +371,7 @@ const avgBP = (xs: BloodPressure[]) =>
       average(xs.map((r) => r.diastolic))
     : "—";
 export function Health() {
-  const { bp, weights, validWeights, edit, go, tab, stamp, convert, unit } =
-    useApp();
+  const { bp, weights, edit, go, tab, stamp, convert, unit } = useApp();
   const [period, set] = useState("أسبوع"),
     [measure, choose] = useState("الانقباضي");
   const kind = tab || "الضغط",
@@ -390,14 +407,17 @@ export function Health() {
     if (measure === "الأكسجين") return row.oxygenPercent!;
     return measure === "الانقباضي" ? row.systolic : row.diastolic;
   };
-  const mean = (from: number) =>
-    average(
-      validWeights
-        .filter(
-          (x) => age(x.measuredAt) >= from && age(x.measuredAt) < from + days,
-        )
-        .map((x) => convert(kilos(x))),
-    );
+  const mean = (offset: number) => {
+    const { meanKg, excluded: invalid } = weightPeriod(weights, days, offset);
+    return {
+      info: excluded("الوزن", invalid),
+      end: (
+        <bdi>
+          {meanKg === undefined ? "—" : convert(meanKg).toFixed(1)} {unit}
+        </bdi>
+      ),
+    };
+  };
   return (
     <>
       <Tabs
@@ -525,32 +545,8 @@ export function Health() {
                   نطاق الإدخال للبالغين 10–700 كجم أو ما يعادله بالرطل. حدود
                   واسعة لرصد أخطاء الوحدة والأصفار الزائدة، وليست نطاقًا صحيًا.
                 </small>
-                <Row
-                  title="متوسط الفترة"
-                  info={excluded("الوزن", rows.length - chartRows.length)}
-                  end={
-                    <bdi>
-                      {mean(0)} {unit}
-                    </bdi>
-                  }
-                />
-                <Row
-                  title="الفترة السابقة"
-                  info={excluded(
-                    "الوزن",
-                    weights.filter(
-                      (x) =>
-                        age(x.measuredAt) >= days &&
-                        age(x.measuredAt) < 2 * days &&
-                        !validWeight(x),
-                    ).length,
-                  )}
-                  end={
-                    <bdi>
-                      {mean(days)} {unit}
-                    </bdi>
-                  }
-                />
+                <Row title="متوسط الفترة" {...mean(0)} />
+                <Row title="الفترة السابقة" {...mean(days)} />
               </>
             )}
           </section>

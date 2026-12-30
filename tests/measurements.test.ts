@@ -1,5 +1,9 @@
 import { test, expect } from "vitest";
-import { homePressure, weightProgress } from "../src/app/measurements";
+import {
+  homePressure,
+  weightProgress,
+  weightPeriod,
+} from "../src/app/measurements";
 import { pressureErrors, pressureLimits } from "../src/db/models";
 import { fastingContext } from "../src/app/session";
 
@@ -72,4 +76,54 @@ test("fasting explanations overlap and remain conditional", () => {
   expect(fastingContext(9)).toMatch(/الكبد.*الدهنية/);
   expect(fastingContext(13)).toMatch(/الدهنية.*الكيتونات/);
   expect(fastingContext(40)).toContain("يختلف");
+});
+
+test("weekly weight counts every valid reading inside Riyadh calendar boundaries", () => {
+  const reading = (
+    measuredAt: string,
+    weight: number,
+    unit: "kg" | "lb" = "kg",
+  ) => ({ measuredAt, weight, unit });
+  const rows = [
+    reading("2026-03-30T20:59:59.999Z", 115),
+    reading("2026-03-30T21:00:00.000Z", 80),
+    reading("2026-04-06T10:00:00.000Z", 82),
+    reading("2026-04-06T20:59:59.999Z", 84),
+    reading("2026-04-06T21:00:00.000Z", 120),
+    reading("2026-04-02T08:00:00.000Z", 1),
+    {
+      ...reading("2026-04-03T08:00:00.000Z", 90),
+      deletedAt: "2026-04-04T10:00:00.000Z",
+    },
+  ];
+  expect(weightPeriod(rows, 7, 0, "2026-04-06")).toEqual({
+    meanKg: 82,
+    count: 3,
+    excluded: 1,
+  });
+  expect(weightPeriod(rows, 7, 7, "2026-04-06")).toEqual({
+    meanKg: 115,
+    count: 1,
+    excluded: 0,
+  });
+  expect(weightPeriod(rows, 7, 0, "2026-04-14")).toEqual({
+    meanKg: undefined,
+    count: 0,
+    excluded: 0,
+  });
+  expect(weightPeriod(rows, 7, 0, "2026-04-07").count).toBe(3);
+});
+
+test("mixed weight units retain full precision until the final average", () => {
+  const measuredAt = "2026-04-06T10:00:00Z";
+  const readings = [
+    { measuredAt, weight: 80, unit: "kg" as const },
+    { measuredAt, weight: 180, unit: "lb" as const },
+  ];
+  const mean = weightPeriod(readings, 7, 0, "2026-04-06");
+  expect(mean.meanKg).toBeCloseTo((80 + 180 * 0.45359237) / 2, 10);
+  expect(mean.count).toBe(2);
+  expect(
+    weightPeriod([{ ...readings[0]!, weight: 9000 }], 7, 0, "2026-04-06"),
+  ).toEqual({ count: 0, excluded: 1, meanKg: undefined });
 });

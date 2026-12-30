@@ -14,7 +14,7 @@ async function shot(p: Page, name: string) {
   if (process.env.PC_MAINT_SHOTS && test.info().project.name === "chromium") {
     await p.evaluate(() => document.fonts.ready);
     await p.screenshot({
-      path: "review/1.0.5/screenshots/" + name + ".png",
+      path: "review/1.0.6/screenshots/" + name + ".png",
       animations: "disabled",
     });
   }
@@ -203,7 +203,7 @@ test("Arabic backup guidance, local file name and restoration of unspecified arm
   await expect(p.getByText("نسخة-تجريبية.json")).toBeVisible();
   await shot(p, "restore-file");
   await click(p, "فحص النسخة");
-  await expect(p.getByText(/التطبيق 1.0.5/)).toBeVisible();
+  await expect(p.getByText(/التطبيق 1.0.6/)).toBeVisible();
   await click(p, "تأكيد استبدال البيانات");
   await expect(p.locator(".hero")).toContainText("الذراع غير محددة");
 });
@@ -711,4 +711,75 @@ test("weight entry and edits reject implausible values in both units", async ({
   await input(p, "الوزن").fill("175");
   await save(p);
   await expect(p.getByRole("button", { name: /175 lb/ })).toBeVisible();
+});
+
+test("weight card updates the seven-day mean after add, edit, delete and unit changes", async ({
+  page: p,
+}) => {
+  await open(p);
+  const summary = p.locator(".weight-average");
+  const empty = "لا توجد قراءات خلال آخر 7 أيام";
+  const check = async (value: string, count: number) => {
+    await expect(summary).toContainText("متوسط الوزن · آخر 7 أيام");
+    await expect(summary.locator("bdi")).toHaveText(value);
+    await expect(summary).toContainText("عدد القراءات " + count);
+  };
+  const record = async (day: string, time: string, weight: string) => {
+    await click(p, "تسجيل الوزن");
+    await input(p, "الوزن").fill(weight);
+    await input(p, "تاريخ التسجيل").fill(day);
+    await input(p, "وقت التسجيل").fill(time);
+    await save(p);
+  };
+  await expect(summary).toContainText(empty);
+  await record("2026-03-30", "23:59", "100");
+  await expect(summary).toContainText(empty);
+  await record("2026-03-31", "00:00", "80");
+  await check("80.0 kg", 1);
+  await record("2026-04-06", "08:00", "84");
+  await check("82.0 kg", 2);
+  await record("2026-04-06", "10:00", "88");
+  await check("84.0 kg", 3);
+  await summary.scrollIntoViewIfNeeded();
+  await shot(p, "weight-weekly");
+  await summary.click();
+  await expect(
+    p.locator(".row").filter({ hasText: "متوسط الفترة" }),
+  ).toContainText("84.0 kg");
+  await p.getByRole("button", { name: /84 kg/ }).click();
+  await input(p, "الوزن").fill("79");
+  await save(p);
+  await click(p, "الرئيسية");
+  await check("82.3 kg", 3);
+  await summary.click();
+  await p.getByRole("button", { name: /88 kg/ }).click();
+  await click(p, "حذف السجل");
+  await click(p, "تأكيد حذف السجل");
+  await expect(p.locator("dialog")).toHaveCount(0);
+  await click(p, "الرئيسية");
+  await check("79.5 kg", 2);
+  await click(p, "الإعدادات");
+  await click(p, "lb");
+  await click(p, "الرئيسية");
+  await check("175.3 lb", 2);
+  await p.setViewportSize({ width: 320, height: 844 });
+  await summary.scrollIntoViewIfNeeded();
+  await expect(summary).toBeVisible();
+  await expect
+    .poll(() => summary.evaluate((e) => e.scrollWidth <= e.clientWidth))
+    .toBe(true);
+  await shot(p, "weight-weekly-lb");
+  await summary.click();
+  await expect(
+    p.locator(".row").filter({ hasText: "متوسط الفترة" }),
+  ).toContainText("175.3 lb");
+  for (const value of ["79 kg", "80 kg"]) {
+    await p.getByRole("button", { name: new RegExp(value) }).click();
+    await click(p, "حذف السجل");
+    await click(p, "تأكيد حذف السجل");
+    await expect(p.locator("dialog")).toHaveCount(0);
+  }
+  await click(p, "الرئيسية");
+  await expect(summary).toContainText(empty);
+  await expect(summary.locator("bdi")).toHaveCount(0);
 });

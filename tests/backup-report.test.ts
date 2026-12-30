@@ -70,7 +70,7 @@ test("full round trip preserves identifiers, timestamps, photo and history", asy
   await seed();
   const raw = await exportBackup(db);
   const original = JSON.parse(raw);
-  expect(original.appVersion).toBe("1.0.5");
+  expect(original.appVersion).toBe("1.0.6");
   expect(Object.keys(original.stores)).toHaveLength(14);
   const checked = await inspectBackup(raw);
   await db.create("water_logs", { ml: 500, drankAt: event });

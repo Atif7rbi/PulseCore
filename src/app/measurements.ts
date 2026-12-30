@@ -1,10 +1,12 @@
 import {
   validPressure,
   validPulse,
+  validWeight,
+  type Weight,
   pressureErrors,
   type BloodPressure,
 } from "../db/models";
-import { number } from "./time";
+import { day, kilos, number } from "./time";
 
 export function homePressure({
   systolic,
@@ -53,6 +55,29 @@ export function pressureSeries(rows: BloodPressure[]) {
 }
 export function excluded(label: string, count: number) {
   return count ? label + " · قيم مستبعدة: " + count : undefined;
+}
+export function weightPeriod(
+  weights: Pick<Weight, "measuredAt" | "weight" | "unit" | "deletedAt">[],
+  days = 7,
+  offset = 0,
+  today = day(),
+) {
+  const end = Date.parse(today + "T00:00:00+03:00") + (1 - offset) * 86400000;
+  const start = end - days * 86400000;
+  let total = 0;
+  let count = 0;
+  let excluded = 0;
+  for (const row of weights) {
+    const time = Date.parse(row.measuredAt);
+    if (row.deletedAt || !(time >= start && time < end)) continue;
+    if (!validWeight(row)) {
+      excluded++;
+      continue;
+    }
+    total += kilos(row);
+    count++;
+  }
+  return { meanKg: count ? total / count : undefined, count, excluded };
 }
 export function weightProgress(
   start?: number,
