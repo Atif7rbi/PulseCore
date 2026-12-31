@@ -13,6 +13,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { useApp } from "./model";
+import { WeightImport } from "./WeightImport";
 import { daily, compareLabs, weekStart } from "./history";
 import { demo, day, date, kilos, number, armLabel } from "./data";
 import { Chart, Glyph, Tabs, Row, Empty, Add } from "./ui";
@@ -442,7 +443,10 @@ export function Health() {
             </>
           ) : (
             <>
-              <Add title="تسجيل الوزن" go={() => edit(kind)} />
+              <div className="pair">
+                <Add title="تسجيل الوزن" go={() => edit(kind)} />
+                <WeightImport />
+              </div>
               <Goals full />
             </>
           )}

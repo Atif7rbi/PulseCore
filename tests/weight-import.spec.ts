@@ -1,0 +1,147 @@
+import { test, expect, type Page } from "@playwright/test";
+const sample = "PULSE_WEIGHT_V1\n80.20000305175781\n2026-12-30T10:00:00+03:00";
+const button = (p: Page, name: string) =>
+  p.getByRole("button", { name, exact: true });
+async function setup(p: Page, deny = false) {
+  const requests: string[] = [];
+  p.on("request", (r) => {
+    if (
+      r.method() !== "GET" ||
+      !r.url().startsWith("http://127.0.0.1:4197/") ||
+      r.url().includes("80.200003") ||
+      r.url().includes("2026-12-30")
+    )
+      requests.push(r.method());
+  });
+  await p.clock.setFixedTime(new Date("2026-12-30T12:00:00Z"));
+  await p.addInitScript(
+    ({ sample, deny }) => {
+      document.addEventListener(
+        "click",
+        (event) => {
+          if ((event.target as Element).closest('a[href^="shortcuts:"]'))
+            event.preventDefault();
+        },
+        true,
+      );
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          readText: async () => {
+            document.body.dataset.clipboardRead = "yes";
+            if (deny) throw new DOMException("Denied", "NotAllowedError");
+            return sample;
+          },
+        },
+      });
+    },
+    { sample, deny },
+  );
+  await p.goto("/");
+  await p.locator(".hero").waitFor();
+  await button(p, "الصحة").click();
+  await button(p, "الوزن").click();
+  const shortcut = p.getByRole("link", { name: "مزامنة من صحتي" });
+  await expect(shortcut).toHaveAttribute(
+    "href",
+    "shortcuts://run-shortcut?name=%D9%88%D8%B2%D9%86%20%D9%86%D8%A8%D8%B6",
+  );
+  return { shortcut, requests };
+}
+test("shortcut import previews first, then saves UTC once and updates chart and mean", async ({
+  page: p,
+}, info) => {
+  const { shortcut, requests } = await setup(p);
+  await button(p, "تسجيل الوزن").click();
+  await p.locator('dialog [name="الوزن"]').fill("80");
+  await p.locator('dialog [name="وقت التسجيل"]').fill("08:00");
+  await button(p, "حفظ").click();
+  await expect(p.locator("dialog")).toHaveCount(0);
+  await shortcut.click();
+  await expect(p.locator("body")).not.toHaveAttribute(
+    "data-clipboard-read",
+    "yes",
+  );
+  await button(p, "قراءة الحافظة").click();
+  const dialog = p.getByRole("dialog");
+  await expect(dialog).toContainText("80.2 kg");
+  await expect(dialog).toContainText("2026-12-30 · 10:00:00");
+  if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium") {
+    await p.screenshot({
+      path: "review/1.0.7/screenshots/import.png",
+      animations: "disabled",
+    });
+  }
+  await button(p, "إغلاق").click();
+  await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(0);
+  await shortcut.click();
+  await button(p, "قراءة الحافظة").click();
+  await button(p, "حفظ القراءة").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(p.getByRole("img", { name: "kg 80، 80.2" })).toBeVisible();
+  await expect(
+    p.locator(".row").filter({ hasText: "متوسط الفترة" }),
+  ).toContainText("80.1 kg");
+  await shortcut.click();
+  await button(p, "قراءة الحافظة").click();
+  await button(p, "حفظ القراءة").click();
+  await expect(dialog.getByRole("alert")).toContainText("يوجد قياس");
+  await button(p, "إغلاق").click();
+  await button(p, "الرئيسية").click();
+  await expect(p.locator(".weight-average")).toContainText("80.1 kg");
+  await expect(p.locator(".weight-average")).toContainText("عدد القراءات 2");
+  await p.reload();
+  await expect(p.locator(".weight-average")).toContainText("80.1 kg");
+  const weights = await p.evaluate(
+    () =>
+      new Promise<{ weight: number; unit: string; measuredAt: string }[]>(
+        (resolve, reject) => {
+          const db = indexedDB.open("PulseCoreDB");
+          db.onsuccess = () => {
+            const r = db.result
+              .transaction("weight_records")
+              .objectStore("weight_records")
+              .getAll();
+            r.onsuccess = () => resolve(r.result);
+            r.onerror = () => reject(r.error);
+            db.result.close();
+          };
+          db.onerror = () => reject(db.error);
+        },
+      ),
+  );
+  expect(weights).toHaveLength(2);
+  expect(weights.find((row) => row.weight === 80.2)).toMatchObject({
+    unit: "kg",
+    measuredAt: "2026-12-30T07:00:00.000Z",
+  });
+  expect(requests).toEqual([]);
+});
+test("denied clipboard read allows manual paste and rejects malformed content", async ({
+  page: p,
+}, info) => {
+  await p.setViewportSize({ width: 320, height: 650 });
+  const { shortcut, requests } = await setup(p, true);
+  await shortcut.click();
+  await button(p, "قراءة الحافظة").click();
+  const dialog = p.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("الصق النص يدويًا");
+  const field = dialog.getByRole("textbox");
+  await field.fill("invalid");
+  await button(p, "معاينة القراءة").click();
+  await expect(dialog.getByRole("alert")).toContainText("الأسطر الثلاثة");
+  await expect(button(p, "حفظ القراءة")).toHaveCount(0);
+  await button(p, "قراءة الحافظة").click();
+  await field.fill(sample);
+  if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
+    await p.screenshot({
+      path: "review/1.0.7/screenshots/manual.png",
+      animations: "disabled",
+    });
+  await button(p, "معاينة القراءة").click();
+  await expect(dialog).toContainText("80.2 kg");
+  await button(p, "حفظ القراءة").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
+  expect(requests).toEqual([]);
+});

@@ -226,6 +226,22 @@ export class LocalRecords {
       return this.insert(key, input);
     });
   }
+  importWeight(input: Input<"weight_records">) {
+    return this.atomic(async () => {
+      const record = fields.weight_records.parse(input);
+      const matches = await this.table("weight_records")
+        .where("measuredAt")
+        .equals(record.measuredAt)
+        .toArray();
+      if (matches.some((row) => !row.deletedAt))
+        throw new StorageError(
+          "يوجد قياس محفوظ في هذا الوقت. لم تُضف قراءة أخرى.",
+        );
+      if (matches.length)
+        throw new StorageError("سبق حذف قياس في هذا الوقت. لم تُستعد القراءة.");
+      return this.insert("weight_records", record);
+    });
+  }
   update<K extends Editable>(key: K, id: string, input: Input<K>) {
     return this.atomic(async () => {
       if (key === "profile" || key === "settings") await this.current(key);

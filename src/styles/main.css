@@ -1161,3 +1161,30 @@ input[aria-invalid="true"] {
     text-align: right;
   }
 }
+
+.weight-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  padding-inline: 6px;
+}
+.weight-import,
+.weight-import form {
+  display: grid;
+  gap: 12px;
+  padding-block: 12px;
+}
+.weight-import strong {
+  font-size: 30px;
+}
+.weight-import [role="alert"] {
+  color: var(--ink);
+  background: var(--soft);
+  padding: 10px;
+  border-radius: 12px;
+}
