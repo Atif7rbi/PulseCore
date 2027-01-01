@@ -180,8 +180,18 @@ function Delta({ n }: { n?: number }) {
   ) : null;
 }
 export function Pair() {
-  const { bp, weights, validWeights, w, current, unit, convert, stamp, go } =
-    useApp();
+  const {
+    bp,
+    weights,
+    validWeights,
+    w,
+    previousWeight,
+    current,
+    unit,
+    convert,
+    stamp,
+    go,
+  } = useApp();
   const weekly = weightPeriod(weights);
   const pulses = bp.filter(validPulse);
   return (
@@ -204,7 +214,15 @@ export function Pair() {
                 {title}
               </strong>
               <Delta
-                n={values[1] !== undefined ? values[0]! - values[1] : undefined}
+                n={
+                  pulse
+                    ? values[1] !== undefined
+                      ? values[0]! - values[1]
+                      : undefined
+                    : current && previousWeight
+                      ? convert(current - kilos(previousWeight))
+                      : undefined
+                }
               />
             </div>
             <div className="value" dir="ltr">
@@ -249,6 +267,7 @@ export function Goals({ full = false }: { full?: boolean }) {
     percent,
     remaining,
     validWeights: weights,
+    previousWeight,
     base,
     bmi,
     p,
@@ -340,9 +359,9 @@ export function Goals({ full = false }: { full?: boolean }) {
           <Row
             title="مقارنة بالقراءة السابقة"
             end={
-              current && weights[1] ? (
+              current && previousWeight ? (
                 <bdi>
-                  {convert(current - kilos(weights[1]))} {unit}
+                  {convert(current - kilos(previousWeight))} {unit}
                 </bdi>
               ) : (
                 "—"

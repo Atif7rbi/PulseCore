@@ -124,7 +124,7 @@ test("shortcut import saves UTC directly and updates chart and mean", async ({
   expect(requests).toEqual([]);
   expect(logged).toEqual([]);
 });
-test("manual entry and edit in the same minute are replaced on every sync, while newer readings stay", async ({
+test("each sync becomes the current weight even after a later manual measurement, including on reload", async ({
   page: p,
 }, info) => {
   const { shortcut, requests, logged } = await setup(p);
@@ -154,19 +154,42 @@ test("manual entry and edit in the same minute are replaced on every sync, while
   await weight.fill("85");
   await dialog.locator('[name="وقت التسجيل"]').fill("11:00");
   await button(p, "حفظ").click();
-  await sync();
-  await expect(dialog).toContainText("قياس أحدث");
-  await expect(dialog).toContainText("85 kg");
+  const current = p
+    .locator("section")
+    .filter({ hasText: "الوزن الحالي" })
+    .locator(".value")
+    .first();
+  await expect(current).toContainText("85");
+  for (let i = 0; i < 4; i++) {
+    await sync();
+    await button(p, "تم").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(current).toContainText("80.2");
+  }
+  await expect(p.getByRole("button", { name: /85 kg/ })).toHaveCount(1);
+  await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
+  await expect(
+    p.locator(".row").filter({ hasText: "مقارنة بالقراءة السابقة" }),
+  ).toContainText("-4.8");
   if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
     await p.screenshot({
-      path: "review/1.0.7/screenshots/newer.png",
+      path: "review/1.0.7/screenshots/current.png",
       animations: "disabled",
     });
-  await button(p, "تم").click();
   await expect(p.getByRole("img", { name: "kg 80.2، 85" })).toBeVisible();
   await button(p, "الرئيسية").click();
+  const homeWeight = p
+    .locator(".metric")
+    .filter({ hasText: "متوسط الوزن" })
+    .locator(".value");
+  await expect(homeWeight).toContainText("80.2");
+  await p.reload();
+  await expect(homeWeight).toContainText("80.2");
   await expect(p.locator(".weight-average")).toContainText("82.6 kg");
   await expect(p.locator(".weight-average")).toContainText("عدد القراءات 2");
+  await button(p, "الصحة").click();
+  await button(p, "الوزن").click();
+  await expect(current).toContainText("80.2");
   expect(requests).toEqual([]);
   expect(logged).toEqual([]);
 });

@@ -6,11 +6,10 @@ import { Sheet } from "./ui";
 import { parseWeight, weightShortcut } from "./weight-import";
 
 export function WeightImport() {
-  const { refresh, w } = useApp();
+  const { refresh } = useApp();
   const [open, show] = useState(false);
   const [manual, paste] = useState(false);
   const [saved, setSaved] = useState<ReturnType<typeof parseWeight>>();
-  const newer = saved && w && w.measuredAt > saved.measuredAt ? w : undefined;
   const [message, explain] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -86,22 +85,13 @@ export function WeightImport() {
           <div className="weight-import">
             {saved ? (
               <>
-                <p role="status">✓ تم حفظ وزن صحتي</p>
+                <p role="status">✓ تم حفظ وزن صحتي وتحديث الوزن الحالي</p>
                 <strong dir="ltr">{saved.weight.toFixed(1)} kg</strong>
                 <small>وقت القياس بتوقيت الرياض</small>
                 <bdi dir="ltr">
                   {day(saved.measuredAt)} · {wall(saved.measuredAt)}:
                   {saved.measuredAt.slice(17, 23).replace(/\.000$/, "")}
                 </bdi>
-                {newer && (
-                  <p>
-                    الوزن الحالي{" "}
-                    <bdi>
-                      {newer.weight} {newer.unit}
-                    </bdi>{" "}
-                    من قياس أحدث.
-                  </p>
-                )}
                 <button
                   type="button"
                   className="primary"

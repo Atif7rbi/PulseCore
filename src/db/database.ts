@@ -208,8 +208,19 @@ export class LocalRecords {
       updatedAt: stamp,
     } as Rows[K];
   }
+  private async orderWeightSave(row: Rows["weight_records"]) {
+    const table = this.table("weight_records");
+    // Two saves can share a clock tick. Keep their order across reloads.
+    let stamp = Date.parse(row.updatedAt);
+    await table.each((other) => {
+      if (!other.deletedAt)
+        stamp = Math.max(stamp, Date.parse(other.updatedAt) + 1);
+    });
+    row.updatedAt = new Date(stamp).toISOString();
+  }
   private async insert<K extends Store>(key: K, input: Input<K>) {
     const row = this.make(key, input);
+    if ("weight" in row) await this.orderWeightSave(row);
     await this.table(key).add(await this.encodePhoto(key, row));
     return row;
   }
@@ -253,6 +264,7 @@ export class LocalRecords {
         { ...record, waist: existing.waist },
         existing,
       );
+      await this.orderWeightSave(updated);
       await this.table("weight_records").put(updated);
       return updated;
     });
@@ -262,6 +274,7 @@ export class LocalRecords {
       if (key === "profile" || key === "settings") await this.current(key);
       const old = await this.require(key, id);
       const row = this.make(key, input, old);
+      if ("weight" in row) await this.orderWeightSave(row);
       if (
         "systolic" in old &&
         "systolic" in row &&

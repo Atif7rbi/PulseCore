@@ -344,7 +344,12 @@ export function useModel() {
   const p = data.profile,
     b = bp[0],
     validWeights = weights.filter(validWeight),
-    w = validWeights[0],
+    // Keep the timeline chronological, but show the last saved weight as current.
+    savedWeights = [...validWeights].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    ),
+    w = savedWeights[0],
+    previousWeight = savedWeights[1],
     unit = prefs.unit,
     convert = (v: number) => number(v * (unit === "lb" ? 1 / 0.45359237 : 1));
   const current = w ? kilos(w) : undefined,
@@ -390,6 +395,7 @@ export function useModel() {
     p,
     b,
     w,
+    previousWeight,
     bp,
     weights,
     validWeights,
