@@ -83,6 +83,44 @@ test("reject malformed clipboard data, invalid weights and invalid or future tim
       parseWeight(sample.replace("2026-12-30T10:00:00+03:00", time), now),
     ).toThrow();
 });
+test("replacement only applies to the confirmed record and preserves its measurement and waist", async () => {
+  const name = "weight-" + crypto.randomUUID();
+  const db = new LocalRecords(name);
+  try {
+    await db.open();
+    const original = await db.importWeight(reading);
+    const manual = await db.update("weight_records", original.id, {
+      ...reading,
+      weight: 83,
+      waist: { value: 81, unit: "cm" },
+    });
+    await expect(db.importWeight(reading)).rejects.toThrow("قياس مختلف");
+    const changed = await db.update("weight_records", original.id, {
+      ...reading,
+      weight: 84,
+      waist: manual.waist,
+    });
+    await expect(db.importWeight(reading, manual)).rejects.toThrow(
+      "تغيّر السجل",
+    );
+    const result = await db.importWeight(reading, changed);
+    expect(result).toMatchObject({
+      ...reading,
+      id: original.id,
+      createdAt: original.createdAt,
+      waist: manual.waist,
+    });
+    expect(await db.list("weight_records")).toEqual([result]);
+    await db.remove("weight_records", result.id);
+    await expect(db.importWeight(reading, changed)).rejects.toThrow(
+      "تغيّر السجل",
+    );
+    expect(await db.list("weight_records")).toHaveLength(0);
+  } finally {
+    db.close();
+    await indexedDB.deleteDatabase(name);
+  }
+});
 test("concurrent imports deduplicate atomically and respect manual and deleted records", async () => {
   const name = "weight-" + crypto.randomUUID();
   const a = new LocalRecords(name),

@@ -6,21 +6,36 @@ import { Sheet } from "./ui";
 import { parseWeight, weightShortcut } from "./weight-import";
 
 export function WeightImport() {
-  const { refresh } = useApp();
+  const { refresh, weights, w } = useApp();
   const [open, show] = useState(false);
   const [manual, paste] = useState(false);
-  const [preview, setPreview] = useState<ReturnType<typeof parseWeight>>();
+  const [review, setReview] = useState<{
+    reading: ReturnType<typeof parseWeight>;
+    matches: typeof weights;
+  }>();
+  const preview = review?.reading;
+  const matches = review?.matches ?? [];
+  const identical = matches.some(
+    (row) => row.unit === preview?.unit && row.weight === preview?.weight,
+  );
+  const existing = matches[0];
+  const newer =
+    preview && w && w.measuredAt > preview.measuredAt ? w : undefined;
   const [message, explain] = useState("");
   const [busy, setBusy] = useState(false);
 
   function reset() {
-    setPreview(undefined);
+    setReview(undefined);
     explain("");
     paste(false);
   }
   function inspect(text: string) {
     try {
-      setPreview(parseWeight(text));
+      const reading = parseWeight(text);
+      setReview({
+        reading,
+        matches: weights.filter((row) => row.measuredAt === reading.measuredAt),
+      });
       explain("");
     } catch (error) {
       explain(error instanceof Error ? error.message : "تحقق من النص المنسوخ.");
@@ -45,7 +60,7 @@ export function WeightImport() {
     const db = new LocalRecords();
     try {
       await db.open();
-      await db.importWeight(preview);
+      await db.importWeight(preview, existing);
       stored = true;
       await refresh();
       show(false);
@@ -95,13 +110,52 @@ export function WeightImport() {
                   {day(preview.measuredAt)} · {wall(preview.measuredAt)}:
                   {preview.measuredAt.slice(17, 23).replace(/\.000$/, "")}
                 </bdi>
+                {identical ? (
+                  <p role="status">✓ قراءة صحتي محفوظة بالفعل في هذا الوقت.</p>
+                ) : matches.length > 1 ? (
+                  <p role="alert">
+                    يوجد أكثر من قياس في هذا الوقت. راجع سجل القياسات.
+                  </p>
+                ) : existing ? (
+                  <p>
+                    الوزن المحفوظ في وقت القياس نفسه:{" "}
+                    <bdi>
+                      {existing.weight} {existing.unit}
+                    </bdi>
+                    . هل تريد استبداله بقراءة صحتي؟
+                  </p>
+                ) : null}
+                {newer && (
+                  <p>
+                    يوجد قياس أحدث، وسيبقى الوزن الحالي{" "}
+                    <bdi>
+                      {newer.weight} {newer.unit}
+                    </bdi>
+                    .
+                  </p>
+                )}
                 <button
                   type="button"
                   className="primary"
-                  disabled={busy || demo}
-                  onClick={save}
+                  disabled={
+                    busy || (!identical && (demo || matches.length > 1))
+                  }
+                  onClick={
+                    identical
+                      ? () => {
+                          show(false);
+                          reset();
+                        }
+                      : save
+                  }
                 >
-                  {busy ? "جارٍ الحفظ…" : "حفظ القراءة"}
+                  {busy
+                    ? "جارٍ الحفظ…"
+                    : identical
+                      ? "تم"
+                      : existing
+                        ? "استبدال بقراءة صحتي"
+                        : "حفظ القراءة"}
                 </button>
                 <button
                   type="button"

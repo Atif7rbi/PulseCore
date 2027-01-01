@@ -226,17 +226,46 @@ export class LocalRecords {
       return this.insert(key, input);
     });
   }
-  importWeight(input: Input<"weight_records">) {
+  importWeight(
+    input: Input<"weight_records">,
+    replace?: Rows["weight_records"],
+  ) {
     return this.atomic(async () => {
       const record = fields.weight_records.parse(input);
       const matches = await this.table("weight_records")
         .where("measuredAt")
         .equals(record.measuredAt)
         .toArray();
-      const existing = matches.find((row) => !row.deletedAt);
-      if (existing) {
-        if (existing.weight === record.weight && existing.unit === record.unit)
-          throw new StorageError("هذه القراءة محفوظة بالفعل. لم تُضف مرة أخرى.");
+      const active = matches.filter((row) => !row.deletedAt);
+      if (
+        active.some(
+          (row) => row.weight === record.weight && row.unit === record.unit,
+        )
+      )
+        throw new StorageError("هذه القراءة محفوظة بالفعل. لم تُضف مرة أخرى.");
+      if (replace) {
+        const existing = active[0];
+        // Consent applies only to the record shown in the preview.
+        if (
+          active.length !== 1 ||
+          !existing ||
+          existing.id !== replace.id ||
+          existing.updatedAt !== replace.updatedAt ||
+          existing.weight !== replace.weight ||
+          existing.unit !== replace.unit
+        )
+          throw new StorageError(
+            "تغيّر السجل. أعد فتح المزامنة لمراجعة القياس.",
+          );
+        const updated = this.make(
+          "weight_records",
+          { ...record, waist: existing.waist },
+          existing,
+        );
+        await this.table("weight_records").put(updated);
+        return updated;
+      }
+      if (active.length) {
         throw new StorageError(
           "يوجد قياس مختلف في هذا الوقت. بقي السجل المحفوظ دون تغيير.",
         );

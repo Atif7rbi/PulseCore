@@ -88,9 +88,8 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
   ).toContainText("80.1 kg");
   await shortcut.click();
   await button(p, "قراءة الحافظة").click();
-  await button(p, "حفظ القراءة").click();
-  await expect(dialog.getByRole("alert")).toContainText("محفوظة بالفعل");
-  await button(p, "إغلاق").click();
+  await expect(dialog.getByRole("status")).toContainText("محفوظة بالفعل");
+  await button(p, "تم").click();
   await button(p, "الرئيسية").click();
   await expect(p.locator(".weight-average")).toContainText("80.1 kg");
   await expect(p.locator(".weight-average")).toContainText("عدد القراءات 2");
@@ -100,9 +99,8 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
   await button(p, "الوزن").click();
   await shortcut.click();
   await button(p, "قراءة الحافظة").click();
-  await button(p, "حفظ القراءة").click();
-  await expect(dialog.getByRole("alert")).toContainText("محفوظة بالفعل");
-  await button(p, "إغلاق").click();
+  await expect(dialog.getByRole("status")).toContainText("محفوظة بالفعل");
+  await button(p, "تم").click();
   const weights = await p.evaluate(
     () =>
       new Promise<{ weight: number; unit: string; measuredAt: string }[]>(
@@ -126,6 +124,50 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
     unit: "kg",
     measuredAt: "2026-12-30T07:00:00.000Z",
   });
+  expect(requests).toEqual([]);
+  expect(logged).toEqual([]);
+});
+test("reimport after a manual edit requires confirmation and distinguishes a newer measurement", async ({
+  page: p,
+}, info) => {
+  const { shortcut, requests, logged } = await setup(p);
+  const dialog = p.getByRole("dialog");
+  const weight = dialog.locator('[name="الوزن"]');
+  const preview = async () => {
+    await shortcut.click();
+    await button(p, "قراءة الحافظة").click();
+  };
+  await preview();
+  await button(p, "حفظ القراءة").click();
+  await p.getByRole("button", { name: /80\.2 kg/ }).click();
+  await weight.fill("83");
+  await button(p, "حفظ").click();
+  await preview();
+  await expect(dialog).toContainText("83 kg");
+  await expect(dialog).toContainText("80.2 kg");
+  if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
+    await p.screenshot({
+      path: "review/1.0.7/screenshots/replace.png",
+      animations: "disabled",
+    });
+  await button(p, "إغلاق").click();
+  await expect(p.getByRole("button", { name: /83 kg/ })).toHaveCount(1);
+  await preview();
+  await button(p, "استبدال بقراءة صحتي").click();
+  await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
+  await expect(p.getByRole("button", { name: /83 kg/ })).toHaveCount(0);
+  await button(p, "تسجيل الوزن").click();
+  await weight.fill("85");
+  await dialog.locator('[name="وقت التسجيل"]').fill("11:00");
+  await button(p, "حفظ").click();
+  await preview();
+  await expect(dialog).toContainText("يوجد قياس أحدث");
+  await expect(dialog).toContainText("85 kg");
+  await button(p, "تم").click();
+  await expect(p.getByRole("img", { name: "kg 80.2، 85" })).toBeVisible();
+  await button(p, "الرئيسية").click();
+  await expect(p.locator(".weight-average")).toContainText("82.6 kg");
+  await expect(p.locator(".weight-average")).toContainText("عدد القراءات 2");
   expect(requests).toEqual([]);
   expect(logged).toEqual([]);
 });
