@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-const sample = "PULSE_WEIGHT_V1\n80.20000305175781\n2026-12-30T10:00:00+03:00";
+const sample = "PULSE_WEIGHT_V1\n80.20000305175781\n2026-12-30T10:00:26+03:00";
 const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 async function setup(p: Page, deny = false) {
@@ -52,7 +52,7 @@ async function setup(p: Page, deny = false) {
   );
   return { shortcut, requests, logged };
 }
-test("shortcut import previews first, then saves UTC once and updates chart and mean", async ({
+test("shortcut import saves UTC directly and updates chart and mean", async ({
   page: p,
 }, info) => {
   const { shortcut, requests, logged } = await setup(p);
@@ -66,29 +66,26 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
     "data-clipboard-read",
     "yes",
   );
-  await button(p, "قراءة الحافظة").click();
+  await button(p, "قراءة الحافظة وحفظ الوزن").click();
   const dialog = p.getByRole("dialog");
   await expect(dialog).toContainText("80.2 kg");
-  await expect(dialog).toContainText("2026-12-30 · 10:00:00");
+  await expect(dialog).toContainText("2026-12-30 · 10:00:26");
   if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium") {
     await p.screenshot({
       path: "review/1.0.7/screenshots/import.png",
       animations: "disabled",
     });
   }
-  await button(p, "إغلاق").click();
-  await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(0);
-  await shortcut.click();
-  await button(p, "قراءة الحافظة").click();
-  await button(p, "حفظ القراءة").click();
+  await expect(dialog.getByRole("status")).toContainText("تم حفظ وزن صحتي");
+  await button(p, "تم").click();
   await expect(dialog).toHaveCount(0);
   await expect(p.getByRole("img", { name: "kg 80، 80.2" })).toBeVisible();
   await expect(
     p.locator(".row").filter({ hasText: "متوسط الفترة" }),
   ).toContainText("80.1 kg");
   await shortcut.click();
-  await button(p, "قراءة الحافظة").click();
-  await expect(dialog.getByRole("status")).toContainText("محفوظة بالفعل");
+  await button(p, "قراءة الحافظة وحفظ الوزن").click();
+  await expect(dialog.getByRole("status")).toContainText("تم حفظ وزن صحتي");
   await button(p, "تم").click();
   await button(p, "الرئيسية").click();
   await expect(p.locator(".weight-average")).toContainText("80.1 kg");
@@ -98,8 +95,8 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
   await button(p, "الصحة").click();
   await button(p, "الوزن").click();
   await shortcut.click();
-  await button(p, "قراءة الحافظة").click();
-  await expect(dialog.getByRole("status")).toContainText("محفوظة بالفعل");
+  await button(p, "قراءة الحافظة وحفظ الوزن").click();
+  await expect(dialog.getByRole("status")).toContainText("تم حفظ وزن صحتي");
   await button(p, "تم").click();
   const weights = await p.evaluate(
     () =>
@@ -122,47 +119,49 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
   expect(weights).toHaveLength(2);
   expect(weights.find((row) => row.weight === 80.2)).toMatchObject({
     unit: "kg",
-    measuredAt: "2026-12-30T07:00:00.000Z",
+    measuredAt: "2026-12-30T07:00:26.000Z",
   });
   expect(requests).toEqual([]);
   expect(logged).toEqual([]);
 });
-test("reimport after a manual edit requires confirmation and distinguishes a newer measurement", async ({
+test("manual entry and edit in the same minute are replaced on every sync, while newer readings stay", async ({
   page: p,
 }, info) => {
   const { shortcut, requests, logged } = await setup(p);
   const dialog = p.getByRole("dialog");
   const weight = dialog.locator('[name="الوزن"]');
-  const preview = async () => {
+  const sync = async () => {
     await shortcut.click();
-    await button(p, "قراءة الحافظة").click();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    await button(p, "قراءة الحافظة وحفظ الوزن").click();
+    await expect(dialog.getByRole("status")).toContainText("تم حفظ وزن صحتي");
+    await expect(dialog).toContainText("80.2 kg");
   };
-  await preview();
-  await button(p, "حفظ القراءة").click();
-  await p.getByRole("button", { name: /80\.2 kg/ }).click();
+  await button(p, "تسجيل الوزن").click();
   await weight.fill("83");
+  await dialog.locator('[name="وقت التسجيل"]').fill("10:00");
   await button(p, "حفظ").click();
-  await preview();
-  await expect(dialog).toContainText("83 kg");
-  await expect(dialog).toContainText("80.2 kg");
-  if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
-    await p.screenshot({
-      path: "review/1.0.7/screenshots/replace.png",
-      animations: "disabled",
-    });
-  await button(p, "إغلاق").click();
-  await expect(p.getByRole("button", { name: /83 kg/ })).toHaveCount(1);
-  await preview();
-  await button(p, "استبدال بقراءة صحتي").click();
+  await sync();
+  await button(p, "تم").click();
+  await p.getByRole("button", { name: /80\.2 kg/ }).click();
+  await weight.fill("84");
+  await button(p, "حفظ").click();
+  await sync();
+  await button(p, "تم").click();
   await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
-  await expect(p.getByRole("button", { name: /83 kg/ })).toHaveCount(0);
+  await expect(p.getByRole("button", { name: /83 kg|84 kg/ })).toHaveCount(0);
   await button(p, "تسجيل الوزن").click();
   await weight.fill("85");
   await dialog.locator('[name="وقت التسجيل"]').fill("11:00");
   await button(p, "حفظ").click();
-  await preview();
-  await expect(dialog).toContainText("يوجد قياس أحدث");
+  await sync();
+  await expect(dialog).toContainText("قياس أحدث");
   await expect(dialog).toContainText("85 kg");
+  if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
+    await p.screenshot({
+      path: "review/1.0.7/screenshots/newer.png",
+      animations: "disabled",
+    });
   await button(p, "تم").click();
   await expect(p.getByRole("img", { name: "kg 80.2، 85" })).toBeVisible();
   await button(p, "الرئيسية").click();
@@ -177,24 +176,24 @@ test("denied clipboard read allows manual paste and rejects malformed content", 
   await p.setViewportSize({ width: 320, height: 650 });
   const { shortcut, requests, logged } = await setup(p, true);
   await shortcut.click();
-  await button(p, "قراءة الحافظة").click();
+  await button(p, "قراءة الحافظة وحفظ الوزن").click();
   const dialog = p.getByRole("dialog");
   await expect(dialog.getByRole("alert")).toContainText("الصق النص يدويًا");
   const field = dialog.getByRole("textbox");
   await field.fill("invalid");
-  await button(p, "معاينة القراءة").click();
+  await button(p, "حفظ الوزن").click();
   await expect(dialog.getByRole("alert")).toContainText("الأسطر الثلاثة");
   await expect(button(p, "حفظ القراءة")).toHaveCount(0);
-  await button(p, "قراءة الحافظة").click();
+  await button(p, "قراءة الحافظة وحفظ الوزن").click();
   await field.fill(sample);
   if (process.env.PC_MAINT_SHOTS && info.project.name === "chromium")
     await p.screenshot({
       path: "review/1.0.7/screenshots/manual.png",
       animations: "disabled",
     });
-  await button(p, "معاينة القراءة").click();
+  await button(p, "حفظ الوزن").click();
   await expect(dialog).toContainText("80.2 kg");
-  await button(p, "حفظ القراءة").click();
+  await button(p, "تم").click();
   await expect(dialog).toHaveCount(0);
   await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
   expect(requests).toEqual([]);

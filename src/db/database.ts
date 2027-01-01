@@ -226,53 +226,35 @@ export class LocalRecords {
       return this.insert(key, input);
     });
   }
-  importWeight(
-    input: Input<"weight_records">,
-    replace?: Rows["weight_records"],
-  ) {
+  importWeight(input: Input<"weight_records">) {
     return this.atomic(async () => {
       const record = fields.weight_records.parse(input);
-      const matches = await this.table("weight_records")
+      // The manual form has minute precision. Keep the shortcut's exact UTC time.
+      const minute = record.measuredAt.slice(0, 16);
+      const rows = await this.table("weight_records")
         .where("measuredAt")
-        .equals(record.measuredAt)
+        .between(minute + ":00.000Z", minute + ":59.999Z", true, true)
         .toArray();
-      const active = matches.filter((row) => !row.deletedAt);
-      if (
-        active.some(
-          (row) => row.weight === record.weight && row.unit === record.unit,
-        )
-      )
-        throw new StorageError("هذه القراءة محفوظة بالفعل. لم تُضف مرة أخرى.");
-      if (replace) {
-        const existing = active[0];
-        // Consent applies only to the record shown in the preview.
-        if (
-          active.length !== 1 ||
-          !existing ||
-          existing.id !== replace.id ||
-          existing.updatedAt !== replace.updatedAt ||
-          existing.weight !== replace.weight ||
-          existing.unit !== replace.unit
-        )
-          throw new StorageError(
-            "تغيّر السجل. أعد فتح المزامنة لمراجعة القياس.",
-          );
-        const updated = this.make(
-          "weight_records",
-          { ...record, waist: existing.waist },
-          existing,
-        );
-        await this.table("weight_records").put(updated);
-        return updated;
-      }
-      if (active.length) {
+      const active = rows.filter((row) => !row.deletedAt);
+      const exact = active.filter(
+        (row) => row.measuredAt === record.measuredAt,
+      );
+      const matches = exact.length ? exact : active;
+      if (matches.length > 1)
         throw new StorageError(
-          "يوجد قياس مختلف في هذا الوقت. بقي السجل المحفوظ دون تغيير.",
+          "يوجد أكثر من قياس في هذا الوقت. راجع سجل القياسات.",
         );
-      }
-      if (matches.length)
+      const existing = matches[0];
+      if (!exact.length && rows.some((row) => row.deletedAt))
         throw new StorageError("سبق حذف قياس في هذا الوقت. لم تُستعد القراءة.");
-      return this.insert("weight_records", record);
+      if (!existing) return this.insert("weight_records", record);
+      const updated = this.make(
+        "weight_records",
+        { ...record, waist: existing.waist },
+        existing,
+      );
+      await this.table("weight_records").put(updated);
+      return updated;
     });
   }
   update<K extends Editable>(key: K, id: string, input: Input<K>) {

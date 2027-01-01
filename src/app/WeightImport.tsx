@@ -6,72 +6,59 @@ import { Sheet } from "./ui";
 import { parseWeight, weightShortcut } from "./weight-import";
 
 export function WeightImport() {
-  const { refresh, weights, w } = useApp();
+  const { refresh, w } = useApp();
   const [open, show] = useState(false);
   const [manual, paste] = useState(false);
-  const [review, setReview] = useState<{
-    reading: ReturnType<typeof parseWeight>;
-    matches: typeof weights;
-  }>();
-  const preview = review?.reading;
-  const matches = review?.matches ?? [];
-  const identical = matches.some(
-    (row) => row.unit === preview?.unit && row.weight === preview?.weight,
-  );
-  const existing = matches[0];
-  const newer =
-    preview && w && w.measuredAt > preview.measuredAt ? w : undefined;
+  const [saved, setSaved] = useState<ReturnType<typeof parseWeight>>();
+  const newer = saved && w && w.measuredAt > saved.measuredAt ? w : undefined;
   const [message, explain] = useState("");
   const [busy, setBusy] = useState(false);
 
-  function reset() {
-    setReview(undefined);
+  function close() {
+    show(false);
+    setSaved(undefined);
     explain("");
     paste(false);
   }
-  function inspect(text: string) {
-    try {
-      const reading = parseWeight(text);
-      setReview({
-        reading,
-        matches: weights.filter((row) => row.measuredAt === reading.measuredAt),
-      });
-      explain("");
-    } catch (error) {
-      explain(error instanceof Error ? error.message : "تحقق من النص المنسوخ.");
-      paste(true);
-    }
-  }
-  async function readClipboard() {
+
+  async function sync(manualText?: string) {
+    if (busy || demo) return;
     setBusy(true);
-    try {
-      inspect(await navigator.clipboard.readText());
-    } catch {
-      paste(true);
-      explain("تعذّرت قراءة الحافظة. الصق النص يدويًا في الحقل أدناه.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function save() {
-    if (!preview || busy || demo) return;
-    setBusy(true);
-    let stored = false;
+    explain("");
     const db = new LocalRecords();
+    let stored = false;
     try {
+      let text = manualText;
+      if (text === undefined) {
+        try {
+          text = await navigator.clipboard.readText();
+        } catch {
+          paste(true);
+          explain("تعذّرت قراءة الحافظة. الصق النص يدويًا في الحقل أدناه.");
+          return;
+        }
+      }
+      let reading;
+      try {
+        reading = parseWeight(text);
+      } catch (error) {
+        explain(
+          error instanceof Error ? error.message : "تحقق من النص المنسوخ.",
+        );
+        return;
+      }
       await db.open();
-      await db.importWeight(preview, existing);
+      await db.importWeight(reading);
       stored = true;
+      setSaved(reading);
       await refresh();
-      show(false);
-      reset();
     } catch (error) {
       explain(
         stored
-          ? "حُفظت القراءة محليًا. أعد فتح نبض لتحديث العرض."
+          ? "أعد فتح نبض لتحديث العرض."
           : error instanceof StorageError
             ? error.message
-            : "تعذّر حفظ القراءة. راجع سجل الوزن.",
+            : "تعذّر حفظ الوزن. حاول مرة أخرى.",
       );
     } finally {
       db.close();
@@ -84,7 +71,6 @@ export function WeightImport() {
         className="soft weight-shortcut"
         href={weightShortcut}
         onClick={() => {
-          reset();
           show(true);
         }}
       >
@@ -94,98 +80,56 @@ export function WeightImport() {
         <Sheet
           title="مزامنة من صحتي"
           close={() => {
-            if (!busy) {
-              show(false);
-              reset();
-            }
+            if (!busy) close();
           }}
         >
           <div className="weight-import">
-            {preview ? (
+            {saved ? (
               <>
-                <h3>معاينة قراءة الوزن</h3>
-                <strong dir="ltr">{preview.weight.toFixed(1)} kg</strong>
+                <p role="status">✓ تم حفظ وزن صحتي</p>
+                <strong dir="ltr">{saved.weight.toFixed(1)} kg</strong>
                 <small>وقت القياس بتوقيت الرياض</small>
                 <bdi dir="ltr">
-                  {day(preview.measuredAt)} · {wall(preview.measuredAt)}:
-                  {preview.measuredAt.slice(17, 23).replace(/\.000$/, "")}
+                  {day(saved.measuredAt)} · {wall(saved.measuredAt)}:
+                  {saved.measuredAt.slice(17, 23).replace(/\.000$/, "")}
                 </bdi>
-                {identical ? (
-                  <p role="status">✓ قراءة صحتي محفوظة بالفعل في هذا الوقت.</p>
-                ) : matches.length > 1 ? (
-                  <p role="alert">
-                    يوجد أكثر من قياس في هذا الوقت. راجع سجل القياسات.
-                  </p>
-                ) : existing ? (
-                  <p>
-                    الوزن المحفوظ في وقت القياس نفسه:{" "}
-                    <bdi>
-                      {existing.weight} {existing.unit}
-                    </bdi>
-                    . هل تريد استبداله بقراءة صحتي؟
-                  </p>
-                ) : null}
                 {newer && (
                   <p>
-                    يوجد قياس أحدث، وسيبقى الوزن الحالي{" "}
+                    الوزن الحالي{" "}
                     <bdi>
                       {newer.weight} {newer.unit}
-                    </bdi>
-                    .
+                    </bdi>{" "}
+                    من قياس أحدث.
                   </p>
                 )}
                 <button
                   type="button"
                   className="primary"
-                  disabled={
-                    busy || (!identical && (demo || matches.length > 1))
-                  }
-                  onClick={
-                    identical
-                      ? () => {
-                          show(false);
-                          reset();
-                        }
-                      : save
-                  }
-                >
-                  {busy
-                    ? "جارٍ الحفظ…"
-                    : identical
-                      ? "تم"
-                      : existing
-                        ? "استبدال بقراءة صحتي"
-                        : "حفظ القراءة"}
-                </button>
-                <button
-                  type="button"
-                  className="soft"
+                  onClick={close}
                   disabled={busy}
-                  onClick={reset}
                 >
-                  قراءة أخرى
+                  تم
                 </button>
               </>
             ) : (
               <>
                 <p>
-                  بعد تشغيل اختصار «وزن نبض» والعودة إلى PulseCore، اقرأ الحافظة
-                  لمعاينة الوزن ووقت القياس.
+                  بعد تشغيل اختصار «وزن نبض»، احفظ القراءة من الحافظة. سيُستبدل
+                  الوزن المسجّل في الوقت نفسه.
                 </p>
                 <button
                   type="button"
                   className="primary"
-                  disabled={busy}
-                  onClick={readClipboard}
+                  disabled={busy || demo}
+                  onClick={() => sync()}
                 >
-                  {busy ? "جارٍ قراءة الحافظة…" : "قراءة الحافظة"}
+                  {busy ? "جارٍ الحفظ…" : "قراءة الحافظة وحفظ الوزن"}
                 </button>
-                {message && <p role="alert">{message}</p>}
-                {manual ? (
+                {manual && (
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
-                      inspect(
+                      void sync(
                         String(
                           new FormData(event.currentTarget).get("text") ?? "",
                         ),
@@ -206,23 +150,14 @@ export function WeightImport() {
                         disabled={busy}
                       />
                     </label>
-                    <button className="soft" disabled={busy}>
-                      معاينة القراءة
+                    <button className="soft" disabled={busy || demo}>
+                      حفظ الوزن
                     </button>
                   </form>
-                ) : (
-                  <button
-                    type="button"
-                    className="soft"
-                    disabled={busy}
-                    onClick={() => paste(true)}
-                  >
-                    لصق يدوي
-                  </button>
                 )}
               </>
             )}
-            {preview && message && <p role="alert">{message}</p>}
+            {message && <p role="alert">{message}</p>}
           </div>
         </Sheet>
       )}
