@@ -233,10 +233,14 @@ export class LocalRecords {
         .where("measuredAt")
         .equals(record.measuredAt)
         .toArray();
-      if (matches.some((row) => !row.deletedAt))
+      const existing = matches.find((row) => !row.deletedAt);
+      if (existing) {
+        if (existing.weight === record.weight && existing.unit === record.unit)
+          throw new StorageError("هذه القراءة محفوظة بالفعل. لم تُضف مرة أخرى.");
         throw new StorageError(
-          "يوجد قياس محفوظ في هذا الوقت. لم تُضف قراءة أخرى.",
+          "يوجد قياس مختلف في هذا الوقت. بقي السجل المحفوظ دون تغيير.",
         );
+      }
       if (matches.length)
         throw new StorageError("سبق حذف قياس في هذا الوقت. لم تُستعد القراءة.");
       return this.insert("weight_records", record);

@@ -16,6 +16,16 @@ test("shortcut name, decimal rounding and original measurement instant", () => {
     "shortcuts://run-shortcut?name=%D9%88%D8%B2%D9%86%20%D9%86%D8%A8%D8%B6",
   );
   expect(parseWeight(sample, now)).toEqual(reading);
+  for (const [value, rounded] of [
+    ["10", 10],
+    ["80.249", 80.2],
+    ["80.250", 80.3],
+    ["699.99", 700],
+  ] as const) {
+    expect(
+      parseWeight(sample.replace("80.20000305175781", value), now).weight,
+    ).toBe(rounded);
+  }
   expect(parseWeight(sample.replaceAll("\n", "\r\n") + "\r\n", now)).toEqual(
     reading,
   );
@@ -87,9 +97,16 @@ test("concurrent imports deduplicate atomically and respect manual and deleted r
     const saved = await a.list("weight_records");
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject(reading);
-    await expect(a.importWeight(reading)).rejects.toThrow("يوجد قياس");
+    const equivalent = parseWeight(
+      sample.replace("10:00:00+03:00", "07:00:00Z"),
+      now,
+    );
+    await expect(a.importWeight(equivalent)).rejects.toThrow("محفوظة بالفعل");
     await a.remove("weight_records", saved[0]!.id);
     await expect(b.importWeight(reading)).rejects.toThrow("سبق حذف");
+    await expect(b.importWeight({ ...reading, weight: 90 })).rejects.toThrow(
+      "سبق حذف",
+    );
     expect(await a.list("weight_records")).toHaveLength(0);
     const manual = await a.create("weight_records", {
       ...reading,
@@ -98,7 +115,7 @@ test("concurrent imports deduplicate atomically and respect manual and deleted r
     });
     await expect(
       b.importWeight({ ...reading, measuredAt: manual.measuredAt }),
-    ).rejects.toThrow("يوجد قياس");
+    ).rejects.toThrow("قياس مختلف");
     expect(await a.list("weight_records")).toEqual([manual]);
     await b.importWeight({
       ...reading,

@@ -41,18 +41,22 @@ export function WeightImport() {
   async function save() {
     if (!preview || busy || demo) return;
     setBusy(true);
+    let stored = false;
     const db = new LocalRecords();
     try {
       await db.open();
       await db.importWeight(preview);
+      stored = true;
       await refresh();
       show(false);
       reset();
     } catch (error) {
       explain(
-        error instanceof StorageError
-          ? error.message
-          : "تعذّر حفظ القراءة. راجع سجل الوزن.",
+        stored
+          ? "حُفظت القراءة محليًا. أعد فتح نبض لتحديث العرض."
+          : error instanceof StorageError
+            ? error.message
+            : "تعذّر حفظ القراءة. راجع سجل الوزن.",
       );
     } finally {
       db.close();
@@ -97,7 +101,7 @@ export function WeightImport() {
                   disabled={busy || demo}
                   onClick={save}
                 >
-                  حفظ القراءة
+                  {busy ? "جارٍ الحفظ…" : "حفظ القراءة"}
                 </button>
                 <button
                   type="button"
@@ -120,7 +124,7 @@ export function WeightImport() {
                   disabled={busy}
                   onClick={readClipboard}
                 >
-                  قراءة الحافظة
+                  {busy ? "جارٍ قراءة الحافظة…" : "قراءة الحافظة"}
                 </button>
                 {message && <p role="alert">{message}</p>}
                 {manual ? (
@@ -145,6 +149,7 @@ export function WeightImport() {
                         spellCheck={false}
                         autoCorrect="off"
                         autoCapitalize="off"
+                        disabled={busy}
                       />
                     </label>
                     <button className="soft" disabled={busy}>

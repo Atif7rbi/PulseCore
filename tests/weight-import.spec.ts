@@ -4,12 +4,16 @@ const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
 async function setup(p: Page, deny = false) {
   const requests: string[] = [];
+  const logged: string[] = [];
+  p.on("console", (message) => {
+    if (/PULSE_WEIGHT_V1|80\.2|2026-12-30/.test(message.text()))
+      logged.push(message.type());
+  });
   p.on("request", (r) => {
     if (
       r.method() !== "GET" ||
       !r.url().startsWith("http://127.0.0.1:4197/") ||
-      r.url().includes("80.200003") ||
-      r.url().includes("2026-12-30")
+      /80\.2|2026-12-30|PULSE_WEIGHT_V1/.test(r.url())
     )
       requests.push(r.method());
   });
@@ -46,12 +50,12 @@ async function setup(p: Page, deny = false) {
     "href",
     "shortcuts://run-shortcut?name=%D9%88%D8%B2%D9%86%20%D9%86%D8%A8%D8%B6",
   );
-  return { shortcut, requests };
+  return { shortcut, requests, logged };
 }
 test("shortcut import previews first, then saves UTC once and updates chart and mean", async ({
   page: p,
 }, info) => {
-  const { shortcut, requests } = await setup(p);
+  const { shortcut, requests, logged } = await setup(p);
   await button(p, "تسجيل الوزن").click();
   await p.locator('dialog [name="الوزن"]').fill("80");
   await p.locator('dialog [name="وقت التسجيل"]').fill("08:00");
@@ -85,13 +89,20 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
   await shortcut.click();
   await button(p, "قراءة الحافظة").click();
   await button(p, "حفظ القراءة").click();
-  await expect(dialog.getByRole("alert")).toContainText("يوجد قياس");
+  await expect(dialog.getByRole("alert")).toContainText("محفوظة بالفعل");
   await button(p, "إغلاق").click();
   await button(p, "الرئيسية").click();
   await expect(p.locator(".weight-average")).toContainText("80.1 kg");
   await expect(p.locator(".weight-average")).toContainText("عدد القراءات 2");
   await p.reload();
   await expect(p.locator(".weight-average")).toContainText("80.1 kg");
+  await button(p, "الصحة").click();
+  await button(p, "الوزن").click();
+  await shortcut.click();
+  await button(p, "قراءة الحافظة").click();
+  await button(p, "حفظ القراءة").click();
+  await expect(dialog.getByRole("alert")).toContainText("محفوظة بالفعل");
+  await button(p, "إغلاق").click();
   const weights = await p.evaluate(
     () =>
       new Promise<{ weight: number; unit: string; measuredAt: string }[]>(
@@ -116,12 +127,13 @@ test("shortcut import previews first, then saves UTC once and updates chart and 
     measuredAt: "2026-12-30T07:00:00.000Z",
   });
   expect(requests).toEqual([]);
+  expect(logged).toEqual([]);
 });
 test("denied clipboard read allows manual paste and rejects malformed content", async ({
   page: p,
 }, info) => {
   await p.setViewportSize({ width: 320, height: 650 });
-  const { shortcut, requests } = await setup(p, true);
+  const { shortcut, requests, logged } = await setup(p, true);
   await shortcut.click();
   await button(p, "قراءة الحافظة").click();
   const dialog = p.getByRole("dialog");
@@ -144,4 +156,5 @@ test("denied clipboard read allows manual paste and rejects malformed content", 
   await expect(dialog).toHaveCount(0);
   await expect(p.getByRole("button", { name: /80\.2 kg/ })).toHaveCount(1);
   expect(requests).toEqual([]);
+  expect(logged).toEqual([]);
 });
